@@ -14,9 +14,10 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // Split the monolith into cacheable chunks: third-party libs, the
-        // didactic content registry, and the app itself. Page code is already
-        // route-split via React.lazy (see app/routes.tsx).
+        // Third-party libraries are grouped so they cache well across releases.
+        // The didactic content is deliberately NOT grouped: forcing it into one
+        // chunk made every page download all of it, so it is left to Rollup,
+        // which gives each route only the data that route imports.
         manualChunks(id) {
           if (id.includes("node_modules")) {
             // Firebase is optional + only dynamically imported — keep it in its
@@ -24,7 +25,6 @@ export default defineConfig({
             if (id.includes("firebase") || id.includes("@firebase")) return "firebase";
             return "vendor";
           }
-          if (id.includes("/src/data/")) return "content";
         },
       },
     },

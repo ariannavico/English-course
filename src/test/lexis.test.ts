@@ -1,15 +1,29 @@
-import { describe, expect, it } from "vitest";
-import {
-  lexItems,
-  getLexItem,
-  lexItemsForUnit,
-  adjectiveItems,
-  adverbItems,
-  verbItems,
-  phrasalItems,
-  phrasalReferenceItems,
-  irregularItems,
-} from "@/data/lexis";
+import { beforeAll, describe, expect, it } from "vitest";
+import { getLexItem, lexItemsForUnit, loadLexis } from "@/data/lexis";
+import { adjectiveItems } from "@/data/lexis/adjectives";
+import { adverbItems } from "@/data/lexis/adverbs";
+import { vocabularyItems } from "@/data/lexis/vocabulary";
+import { verbItems } from "@/data/lexis/verbs";
+import { phrasalItems } from "@/data/lexis/phrasalVerbs";
+import { phrasalReferenceItems } from "@/data/lexis/phrasalReference";
+import { irregularItems } from "@/data/lexis/irregular";
+import type { LexItem } from "@/features/lexis/types";
+
+/** The whole set, as the registry would hold it once every section is in. */
+const lexItems: LexItem[] = [
+  ...adjectiveItems,
+  ...adverbItems,
+  ...vocabularyItems,
+  ...verbItems,
+  ...phrasalItems,
+  ...phrasalReferenceItems,
+  ...irregularItems,
+];
+
+// Lookups answer only for sections that have been fetched.
+beforeAll(async () => {
+  await loadLexis();
+});
 import { getUnit } from "@/data/catalog";
 import { buildLexTest } from "@/features/lexis/miniTest";
 

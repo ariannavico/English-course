@@ -1,0 +1,531 @@
+import { useCallback, useEffect, useState } from "react";
+import { Button, Icon, ProgressBar, type IconName } from "@/components/ui";
+import { AudioDiagnostics } from "./AudioDiagnostics";
+import {
+  TRANSLATOR_NAME,
+  hasTranslationConsent,
+  isQuotaExhausted,
+  setTranslationConsent,
+  translateLine,
+  type TranslateFailure,
+} from "@/services/translation/TranslationService";
+import { useSpeech } from "@/hooks/useSpeech";
+import { clearedCount, deckPercent, shadowDeckService, weakLines } from "./decks";
+import { scoreAttempt, type LineScore } from "./score";
+import { CLEARED_AT, type DeckProgress, type ShadowDeck } from "./types";
+import styles from "./shadowing.module.css";
+
+const VERDICT = {
+  great: { label: "Ottimo — l'hai detta tutta", cls: styles.great },
+  close: { label: "Ci sei quasi", cls: styles.close },
+  again: { label: "Riascolta e riprova", cls: styles.again },
+} as const;
+
+/** Playback speeds, slowest first. 1 is the voice's own pace. */
+const RATES = [0.5, 0.7, 0.85, 1, 1.2, 1.5] as const;
+const DEFAULT_RATE_INDEX = RATES.indexOf(1);
+
+function formatRate(rate: number): string {
+  return `${rate.toString().replace(".", ",")}×`;
+}
+
+type Tone = "plain" | "lead" | "record" | "recording";
+
+/**
+ * One round control in the transport bar, with its name under it: the glyphs
+ * alone read as a media player, but a learner shouldn't have to guess which
+ * circle records.
+ */
+function TransportButton({
+  icon,
+  caption,
+  title,
+  onClick,
+  disabled,
+  tone = "plain",
+  big = false,
+}: {
+  icon: IconName;
+  caption: string;
+  title: string;
+  onClick: () => void;
+  disabled?: boolean;
+  tone?: Tone;
+  big?: boolean;
+}) {
+  return (
+    <div className={styles.transportItem}>
+      <button
+        type="button"
+        className={`${styles.round} ${styles[tone]} ${big ? styles.roundBig : ""}`}
+        onClick={onClick}
+        disabled={disabled}
+        title={title}
+        aria-label={title}
+      >
+        <Icon name={icon} size={big ? 24 : 19} />
+      </button>
+      <span className={styles.transportCaption}>{caption}</span>
+    </div>
+  );
+}
+
+interface ShadowPlayerProps {
+  deck: ShadowDeck;
+  onExit: () => void;
+}
+
+/**
+ * One line at a time: hear it, say it back, see exactly which words came out.
+ * The learner drives — nothing advances on its own — but the line is spoken as
+ * soon as it appears, so the loop is two clicks (mic on, mic off) per line.
+ */
+export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
+  const {
+    canSpeak,
+    canListen,
+    speak,
+    stopSpeaking,
+    speaking,
+    paused,
+    pauseSpeaking,
+    resumeSpeaking,
+    listening,
+    transcript,
+    finalTranscript,
+    startListening,
+    stopListening,
+  } = useSpeech();
+
+  const [progress, setProgress] = useState<DeckProgress>(() =>
+    shadowDeckService.progressOf(deck.id),
+  );
+  /** The run's own order of lines — the whole deck, or just the hard ones. */
+  const [order, setOrder] = useState<number[]>(() => deck.lines.map((_, i) => i));
+  const [position, setPosition] = useState(() => {
+    const saved = shadowDeckService.progressOf(deck.id).index;
+    return saved < deck.lines.length ? saved : 0;
+  });
+  const [score, setScore] = useState<LineScore | null>(null);
+  /** True from the moment the mic opens until the attempt has been scored. The
+   * transcript outlives the attempt, so without this the next line would be
+   * scored against whatever was said on the previous one. */
+  const [attempting, setAttempting] = useState(false);
+  const [hideText, setHideText] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [finished, setFinished] = useState(false);
+  /** Has this line been played yet? Nothing speaks on its own — a browser won't
+   * play audio the learner didn't ask for — so "Ascolta" leads until it has. */
+  const [heard, setHeard] = useState(false);
+  const [audioStalled, setAudioStalled] = useState(false);
+  const [rateIndex, setRateIndex] = useState(DEFAULT_RATE_INDEX);
+  const [translation, setTranslation] = useState<string | null>(null);
+  const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<TranslateFailure | null>(null);
+  const [askConsent, setAskConsent] = useState(false);
+  const [quotaOver, setQuotaOver] = useState(() => isQuotaExhausted());
+
+  const lineIndex = order[position];
+  const line = deck.lines[lineIndex] ?? "";
+
+  function play(rate = RATES[rateIndex]) {
+    setHeard(true);
+    setAudioStalled(false);
+    speak(line, {
+      rate,
+      // A late start means the engine was only slow: take the warning back.
+      onStart: () => setAudioStalled(false),
+      onStall: () => setAudioStalled(true),
+    });
+  }
+
+  /** Send this one line to the translator and show what comes back. */
+  const runTranslation = useCallback(async () => {
+    setAskConsent(false);
+    setTranslating(true);
+    setTranslateError(null);
+    const result = await translateLine(line);
+    setTranslating(false);
+    if (result.ok) setTranslation(result.text);
+    else {
+      setTranslateError(result.reason);
+      if (result.reason === "quota") setQuotaOver(true);
+    }
+  }, [line]);
+
+
+  function askToTranslate() {
+    if (translation) {
+      setTranslation(null); // a second press puts it away
+      return;
+    }
+    if (hasTranslationConsent()) void runTranslation();
+    else setAskConsent(true);
+  }
+
+  function agreeAndTranslate() {
+    setTranslationConsent(true);
+    void runTranslation();
+  }
+
+  /** Is a line coming out of the speaker right now (as opposed to held)? */
+  const playing = speaking && !paused;
+
+  /**
+   * One button for the whole playback state: play from the top, hold where it
+   * is, then pick up at the same word. Pausing uses the engine's own pause, so
+   * nothing is re-read.
+   */
+  function togglePlay() {
+    if (playing) {
+      pauseSpeaking();
+    } else if (paused) {
+      resumeSpeaking();
+    } else {
+      play();
+    }
+  }
+
+  /** Step the speed and play again at once, so the change can be heard. */
+  function changeRate(step: number) {
+    const next = Math.min(RATES.length - 1, Math.max(0, rateIndex + step));
+    if (next === rateIndex) return;
+    setRateIndex(next);
+    if (canSpeak) play(RATES[next]);
+  }
+
+  /** Score the attempt as soon as recognition stops with something in hand. */
+  useEffect(() => {
+    // Judge the settled transcript, never a part-heard one.
+    if (!attempting || listening || !finalTranscript) return;
+    setAttempting(false);
+    const result = scoreAttempt(line, finalTranscript);
+    setScore(result);
+    setRevealed(true);
+    setProgress(shadowDeckService.recordAttempt(deck.id, lineIndex, result.accuracy));
+  }, [attempting, listening, finalTranscript, line, deck.id, lineIndex]);
+
+  const goTo = useCallback(
+    (raw: number) => {
+      const next = Math.max(0, raw);
+      stopSpeaking(); // never carry a half-said (or paused) line into the next
+      setTranslation(null);
+      setTranslateError(null);
+      setAskConsent(false);
+      setScore(null);
+      setAttempting(false);
+      setRevealed(false);
+      setHeard(false);
+      if (next >= order.length) {
+        setFinished(true);
+        return;
+      }
+      setPosition(next);
+      // Only a straight run through the deck is worth resuming from.
+      if (order.length === deck.lines.length) shadowDeckService.setIndex(deck.id, order[next]);
+    },
+    [order, deck.id, deck.lines.length, stopSpeaking],
+  );
+
+  function toggleMic() {
+    if (listening) {
+      stopListening();
+    } else {
+      // Silence the speaker first, or the microphone records the app reading.
+      stopSpeaking();
+      setScore(null);
+      setAttempting(true);
+      startListening();
+    }
+  }
+
+  /** Re-run only the lines that are still shaky, weakest first. */
+  function practiseWeak() {
+    stopSpeaking();
+    const weak = weakLines(deck, progress);
+    if (weak.length === 0) return;
+    setOrder(weak);
+    setPosition(0);
+    setScore(null);
+    setAttempting(false);
+    setRevealed(false);
+    setHeard(false);
+    setFinished(false);
+  }
+
+  function restartAll() {
+    stopSpeaking();
+    setOrder(deck.lines.map((_, i) => i));
+    setPosition(0);
+    setScore(null);
+    setAttempting(false);
+    setRevealed(false);
+    setHeard(false);
+    setFinished(false);
+    shadowDeckService.restart(deck.id);
+  }
+
+  if (finished) {
+    const cleared = clearedCount(progress);
+    const weak = weakLines(deck, progress);
+    return (
+      <div className={styles.player}>
+        <button type="button" className={styles.back} onClick={onExit}>
+          ← Tutti i testi
+        </button>
+        <div className={styles.summary}>
+          <h2>Fine del giro</h2>
+          <p className={styles.summaryStat}>
+            <strong>{cleared}</strong> {cleared === 1 ? "frase" : "frasi"} su {deck.lines.length}{" "}
+            {cleared === 1 ? "detta" : "dette"} per intero ({deckPercent(deck, progress)}%)
+          </p>
+          <ProgressBar value={deckPercent(deck, progress)} label="Frasi completate" />
+          {weak.length > 0 ? (
+            <>
+              <p className={styles.muted}>
+                {weak.length}{" "}
+                {weak.length === 1 ? "frase è ancora incerta" : "frasi sono ancora incerte"}.
+              </p>
+              <ul className={styles.weakList}>
+                {weak.slice(0, 5).map((i) => (
+                  <li key={i}>
+                    <span className={styles.weakPct}>
+                      {Math.round((progress.best[i] ?? 0) * 100)}%
+                    </span>
+                    {deck.lines[i]}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className={styles.muted}>Tutto il testo è stato ripetuto per intero. Bravissima.</p>
+          )}
+          <div className={styles.summaryActions}>
+            {weak.length > 0 && (
+              <Button variant="primary" onClick={practiseWeak}>
+                Allena le frasi difficili
+              </Button>
+            )}
+            <Button onClick={restartAll}>Ricomincia da capo</Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const showText = !hideText || revealed;
+  const best = progress.best[lineIndex] ?? 0;
+
+  return (
+    <div className={styles.player}>
+      <div className={styles.playerHead}>
+        <button type="button" className={styles.back} onClick={onExit}>
+          ← Tutti i testi
+        </button>
+        <span className={styles.counter}>
+          {order.length === deck.lines.length ? "Frase" : "Frase difficile"} {position + 1} di{" "}
+          {order.length}
+        </span>
+      </div>
+      <ProgressBar
+        value={((position + 1) / order.length) * 100}
+        label={`Frase ${position + 1} di ${order.length}`}
+      />
+
+      <div className={styles.lineBox}>
+        {showText ? (
+          score ? (
+            <p className={styles.line}>
+              {score.target.map((w, i) => (
+                <span key={i} className={w.status === "hit" ? styles.hit : styles.missed}>
+                  {w.text}{" "}
+                </span>
+              ))}
+            </p>
+          ) : (
+            <p className={styles.line}>{line}</p>
+          )
+        ) : (
+          <button type="button" className={styles.hidden} onClick={() => setRevealed(true)}>
+            Testo nascosto — ascolta e ripeti, oppure tocca per vederlo
+          </button>
+        )}
+        {best >= CLEARED_AT && <span className={styles.clearedTag}>già detta per intero</span>}
+      </div>
+
+      <div className={styles.wordsRow}>
+        <button
+          type="button"
+          className={styles.wordsToggle}
+          onClick={askToTranslate}
+          disabled={translating}
+        >
+          {translating ? "Traduco…" : translation ? "Nascondi la traduzione" : "Traduci la frase"}
+        </button>
+      </div>
+
+      {askConsent && (
+        <div className={styles.consent}>
+          <p className={styles.consentText}>
+            Per tradurre la frase intera serve un servizio esterno: la frase viene inviata a{" "}
+            {TRANSLATOR_NAME} (gratuito, senza account). Tutto il resto dell'app resta sul tuo
+            dispositivo, e la traduzione parte solo quando la chiedi tu.
+          </p>
+          <div className={styles.consentButtons}>
+            <button type="button" className={styles.consentYes} onClick={agreeAndTranslate}>
+              Va bene, traduci
+            </button>
+            <button
+              type="button"
+              className={styles.consentNo}
+              onClick={() => setAskConsent(false)}
+            >
+              No, lascia stare
+            </button>
+          </div>
+        </div>
+      )}
+
+      {translation && (
+        <div className={styles.translation}>
+          <p className={styles.translationText}>{translation}</p>
+          <p className={styles.wordsNote}>traduzione automatica · {TRANSLATOR_NAME}</p>
+        </div>
+      )}
+
+      {quotaOver && (
+        <p className={styles.quotaBanner}>
+          Hai raggiunto il limite giornaliero di traduzioni gratuite di {TRANSLATOR_NAME}. Riprende
+          domani; le frasi già tradotte restano disponibili, e il vocabolario dell'app funziona
+          come sempre.
+        </p>
+      )}
+
+      {translateError && !quotaOver && (
+        <p className={styles.translateError}>
+          {translateError === "offline"
+            ? "Senza connessione non posso tradurre. Le frasi già tradotte restano disponibili."
+            : translateError === "quota"
+              ? `${TRANSLATOR_NAME} ha finito le traduzioni gratuite per oggi. Riprova domani.`
+              : "La traduzione non è riuscita. Riprova fra poco."}
+        </p>
+      )}
+
+
+      <div className={styles.transport}>
+        <TransportButton
+          icon="prev"
+          caption="Precedente"
+          title="Torna alla frase prima e riascoltala"
+          onClick={() => goTo(position - 1)}
+          disabled={position === 0}
+        />
+        <TransportButton
+          icon={playing ? "pause" : "play"}
+          caption={playing ? "Pausa" : paused ? "Riprendi" : "Ascolta"}
+          title={
+            playing
+              ? "Metti in pausa"
+              : paused
+                ? "Riprendi da dove si era fermata"
+                : "Riproduci questa frase"
+          }
+          onClick={togglePlay}
+          disabled={!canSpeak}
+          tone={heard && !paused ? "plain" : "lead"}
+          big
+        />
+        {canListen && (
+          <TransportButton
+            icon="mic"
+            caption={listening ? "Ho finito" : "Ripeti"}
+            title={listening ? "Tocca quando hai finito di parlare" : "Registra la tua ripetizione"}
+            onClick={toggleMic}
+            tone={listening ? "recording" : "record"}
+            big
+          />
+        )}
+        <TransportButton
+          icon="next"
+          caption={position + 1 >= order.length ? "Fine" : "Avanti"}
+          title={position + 1 >= order.length ? "Chiudi il giro" : "Passa alla frase dopo"}
+          onClick={() => goTo(position + 1)}
+          tone={score ? "lead" : "plain"}
+        />
+      </div>
+
+      <div className={styles.speed}>
+        <button
+          type="button"
+          className={styles.speedStep}
+          onClick={() => changeRate(-1)}
+          disabled={rateIndex === 0}
+          title="Più lento"
+          aria-label="Più lento"
+        >
+          <Icon name="rewind" size={15} />
+        </button>
+        <span className={styles.speedValue} aria-live="polite">
+          {formatRate(RATES[rateIndex])}
+        </span>
+        <button
+          type="button"
+          className={styles.speedStep}
+          onClick={() => changeRate(1)}
+          disabled={rateIndex === RATES.length - 1}
+          title="Più veloce"
+          aria-label="Più veloce"
+        >
+          <Icon name="forward" size={15} />
+        </button>
+      </div>
+
+      {audioStalled && (
+        <div className={styles.warnBox}>
+          <p className={styles.warn}>
+            Il browser ha accettato la frase ma non l'ha pronunciata. Premi di nuovo Ascolta:
+            spesso basta a sbloccare il motore vocale. Se resta muto, controlla il volume e prova
+            in Chrome
+            o Safari — nei browser incorporati in un'altra app la voce non funziona.
+          </p>
+          <AudioDiagnostics />
+        </div>
+      )}
+
+      {!canListen && (
+        <p className={styles.note}>
+          Questo browser non riconosce la voce: puoi comunque ascoltare e ripetere ad alta voce, poi
+          passare avanti. Su Chrome o Safari arriva anche il controllo automatico.
+        </p>
+      )}
+
+      {score && (
+        <div className={styles.feedback}>
+          <div className={`${styles.verdict} ${VERDICT[score.verdict].cls}`}>
+            {VERDICT[score.verdict].label} · {Math.round(score.accuracy * 100)}%
+          </div>
+          {(finalTranscript || transcript) && (
+            <p className={styles.heard}>Ho sentito: “{finalTranscript || transcript}”</p>
+          )}
+          {score.extra.length > 0 && (
+            <p className={styles.extra}>In più: {score.extra.join(" · ")}</p>
+          )}
+        </div>
+      )}
+
+      <div className={styles.options}>
+        <label>
+          <input
+            type="checkbox"
+            checked={hideText}
+            onChange={(e) => {
+              setHideText(e.target.checked);
+              setRevealed(false);
+            }}
+          />
+          Nascondi il testo (solo ascolto)
+        </label>
+      </div>
+    </div>
+  );
+}

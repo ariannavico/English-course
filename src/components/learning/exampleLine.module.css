@@ -1,0 +1,96 @@
+/* The example sentence, with its translation one click away. */
+.exampleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.exampleRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.translateBtn {
+  font: inherit;
+  font-size: 0.78rem;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--primary, #3b5bdb);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.translateBtn:disabled {
+  color: var(--text-subtle, #8a8a93);
+  cursor: default;
+}
+
+.translated {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--primary, #3b5bdb);
+}
+
+.translateError {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--danger, #c0392b);
+}
+
+.consent {
+  background: var(--warning-soft, #fff6e0);
+  border-radius: var(--r-md, 10px);
+  padding: 10px 12px;
+}
+
+.consentText {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.consentButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.consentYes,
+.consentNo {
+  font: inherit;
+  font-size: 0.8rem;
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.consentYes {
+  background: var(--primary, #3b5bdb);
+  color: #fff;
+}
+
+.consentNo {
+  background: transparent;
+  border-color: var(--border, #e2e2e6);
+}
+
+.example {
+  font-style: italic;
+  color: var(--text-subtle, #6b6b73);
+}
+
+/* The learner's own word, inside its translated sentence. */
+.hit {
+  font-weight: 700;
+  background: var(--primary-soft, #e8edff);
+  border-radius: 4px;
+  padding: 0 3px;
+}

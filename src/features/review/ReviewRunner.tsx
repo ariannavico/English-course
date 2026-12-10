@@ -5,6 +5,7 @@ import { reviewService } from "@/services";
 import type { ReviewGrade, ReviewItem, ReviewMode } from "@/types";
 import { SpeakButton } from "@/components/learning/SpeakButton";
 import { PronounceCheck } from "@/features/pronunciation/PronounceCheck";
+import { loadLexis } from "@/data/lexis";
 import { resolveCard } from "./resolve";
 import styles from "./review.module.css";
 
@@ -30,12 +31,21 @@ export function ReviewRunner() {
   const [idx, setIdx] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [done, setDone] = useState(0);
+  const [preparing, setPreparing] = useState(false);
 
   const recognitionDue = reviewService.dueCount(new Date(), "recognition");
   const recallDue = reviewService.dueCount(new Date(), "recall");
   const totalTracked = reviewService.all().length;
 
-  function start(m: ReviewMode) {
+  /**
+   * A review draws on every section, and sections are fetched only when
+   * visited — so the words have to be in before the first card is shown, or it
+   * would read "contenuto non trovato".
+   */
+  async function start(m: ReviewMode) {
+    setPreparing(true);
+    await loadLexis();
+    setPreparing(false);
     setMode(m);
     setQueue(reviewService.queue({ mode: m, limit: QUEUE_LIMIT }));
     setIdx(0);
@@ -83,14 +93,14 @@ export function ReviewRunner() {
               all'inglese.
             </p>
             <div className={styles.modes}>
-              <button className={styles.mode} onClick={() => start("recognition")}>
+              <button className={styles.mode} onClick={() => void start("recognition")} disabled={preparing}>
                 <span className={styles.modeName}>Riconoscimento</span>
                 <span className={styles.modeSub}>EN → IT</span>
                 <Badge tone={recognitionDue ? "primary" : "neutral"}>
                   {recognitionDue} in scadenza
                 </Badge>
               </button>
-              <button className={styles.mode} onClick={() => start("recall")}>
+              <button className={styles.mode} onClick={() => void start("recall")} disabled={preparing}>
                 <span className={styles.modeName}>Produzione</span>
                 <span className={styles.modeSub}>IT → EN</span>
                 <Badge tone={recallDue ? "primary" : "neutral"}>

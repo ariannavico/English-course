@@ -3,7 +3,7 @@
  * dependencies (storage impl, content counts). Swap the storage implementation
  * here to migrate the whole app to IndexedDB/backend later.
  */
-import { exercises } from "@/data";
+import { EXERCISE_COUNT } from "./contentCounts";
 import { storage } from "./storage/LocalStorageService";
 import { ProgressService } from "./progress/ProgressService";
 import { SpacedRepetitionService } from "./spacedRepetition/SpacedRepetitionService";
@@ -12,7 +12,7 @@ import { UnitService } from "./units/UnitService";
 import { ReviewService } from "./review/ReviewService";
 import { speechService } from "./speech/SpeechService";
 
-export const progressService = new ProgressService(storage, exercises.length);
+export const progressService = new ProgressService(storage, EXERCISE_COUNT);
 export const spacedRepetitionService = new SpacedRepetitionService(storage);
 export const exerciseService = new ExerciseService(spacedRepetitionService);
 

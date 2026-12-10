@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { unitService, reviewService } from "@/services";
 import { catalog, SECTION_LABEL } from "@/data/catalog";
+import { clearedCount, shadowDeckService } from "@/features/shadowing/decks";
 import { summariseLevels, summariseSections } from "@/services/units/UnitService";
 import type { SectionKind, Unit } from "@/types";
 import styles from "./learningDashboard.module.css";
@@ -37,6 +38,13 @@ export function LearningDashboardPage() {
   const reviewDue = reviewService.dueCount();
   const reviewTracked = reviewService.all().length;
 
+  // Shadowing lives alongside the two surfaces, like Review: reached from here.
+  const shadowDecks = shadowDeckService.list();
+  const shadowLines = shadowDecks.reduce(
+    (n, d) => n + clearedCount(shadowDeckService.progressOf(d.id)),
+    0,
+  );
+
   return (
     <div className="stack">
       <PageHeader
@@ -63,6 +71,12 @@ export function LearningDashboardPage() {
           </div>
           <div className={styles.tileLbl}>
             {reviewDue > 0 ? "da ripassare ora →" : reviewTracked > 0 ? "nel ripasso →" : "ripasso →"}
+          </div>
+        </Link>
+        <Link to="/shadow" className={`${styles.tile} ${styles.tileLink}`}>
+          <div className={styles.tileVal}>{shadowLines}</div>
+          <div className={styles.tileLbl}>
+            frasi ripetute a voce · ascolta e ripeti →
           </div>
         </Link>
       </div>

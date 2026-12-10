@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Icon } from "@/components/ui";
 import { reviewService, unitService } from "@/services";
 import { unitsByCategory } from "@/data/catalog";
-import { lexItemsForUnit } from "@/data/lexis";
+import { lexItemsForUnit, loadLexis } from "@/data/lexis";
 import type { ReviewKind, SectionKind, Unit, UnitStatus } from "@/types";
 import { SECTION_REVIEW_KIND, type LexItem } from "./types";
 import { buildLexTest, type LexQuestion } from "./miniTest";
 import { SpeakButton } from "@/components/learning/SpeakButton";
+import { PronounceCheck } from "@/features/pronunciation/PronounceCheck";
+import { ExampleLine } from "@/components/learning/ExampleLine";
+import { SHOW_WRITTEN_ITALIAN } from "@/experiments";
 import styles from "./lexis.module.css";
 
 const STATUS_LABEL: Record<UnitStatus, string> = {
@@ -26,10 +29,26 @@ export function LexRunner({ section, readOnly = false }: { section: SectionKind;
   const [, setV] = useState(0);
   const refresh = () => setV((v) => v + 1);
 
+  // This section's words are fetched on arrival, not shipped with the app.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setReady(false);
+    void loadLexis(section).then(() => {
+      if (current) setReady(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, [section]);
+
   // All the section's words, used as the distractor pool for mini-test options.
   const sectionPool = useMemo<LexItem[]>(
-    () => unitsByCategory(section).flatMap((g) => g.units).flatMap((u) => lexItemsForUnit(u.id)),
-    [section],
+    () =>
+      ready
+        ? unitsByCategory(section).flatMap((g) => g.units).flatMap((u) => lexItemsForUnit(u.id))
+        : [],
+    [section, ready],
   );
 
   // Which unit's accordion is open (lifted so completing one can open the next).
@@ -54,6 +73,7 @@ export function LexRunner({ section, readOnly = false }: { section: SectionKind;
                 kind={kind}
                 pool={sectionPool}
                 open={openId === u.id}
+                ready={ready}
                 onToggle={() => toggle(u.id)}
                 onCompleted={() => openNext(u.id)}
                 onChange={refresh}
@@ -72,6 +92,7 @@ function UnitCard({
   kind,
   pool,
   open,
+  ready,
   onToggle,
   onCompleted,
   onChange,
@@ -79,6 +100,8 @@ function UnitCard({
 }: {
   unit: Unit;
   kind: ReviewKind;
+  /** False while this section's words are still on their way. */
+  ready: boolean;
   pool: LexItem[];
   open: boolean;
   onToggle: () => void;
@@ -135,7 +158,7 @@ function UnitCard({
         <div className={styles.body}>
           {items.length === 0 ? (
             <p className={styles.pending}>
-              <Icon name="book" size={15} /> Parole in arrivo.
+              <Icon name="book" size={15} /> {ready ? "Parole in arrivo." : "Carico le parole…"}
             </p>
           ) : (
             <div className={styles.list}>
@@ -145,9 +168,10 @@ function UnitCard({
                     <span className={styles.word}>{i.word}</span>
                     <SpeakButton text={i.word} />
                     {i.pos && <span className={styles.pos}>{i.pos}</span>}
-                    <span className={styles.it}>{i.it}</span>
+                    {SHOW_WRITTEN_ITALIAN && <span className={styles.it}>{i.it}</span>}
+                    <PronounceCheck target={i.word} compact />
                   </div>
-                  {i.example && <div className={styles.example}>{i.example}</div>}
+                  {i.example && <ExampleLine example={i.example} gloss={i.it} />}
                 </div>
               ))}
             </div>

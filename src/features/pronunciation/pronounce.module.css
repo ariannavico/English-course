@@ -54,3 +54,28 @@
   color: #c0392b;
   font-weight: 600;
 }
+
+/* Inline variant, for a row in a dense list of words. */
+.wrapInline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.micSmall {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border, #e2e2e6);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--text, #222);
+  cursor: pointer;
+  transition: border-color 0.12s, color 0.12s;
+}
+.micSmall:hover {
+  border-color: var(--accent, #3b5bdb);
+}

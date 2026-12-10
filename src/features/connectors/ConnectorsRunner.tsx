@@ -5,6 +5,9 @@ import { unitsByCategory } from "@/data/catalog";
 import { getConnectorFunction } from "@/data/connectors/items";
 import type { Unit, UnitStatus } from "@/types";
 import { SpeakButton } from "@/components/learning/SpeakButton";
+import { ExampleLine } from "@/components/learning/ExampleLine";
+import { PronounceCheck } from "@/features/pronunciation/PronounceCheck";
+import { SHOW_WRITTEN_ITALIAN } from "@/experiments";
 import styles from "./connectors.module.css";
 
 const STATUS_LABEL: Record<UnitStatus, string> = {
@@ -126,10 +129,11 @@ function FunctionCard({
                 <div className={styles.entryTop}>
                   <span className={styles.word}>{c.word}</span>
                   <SpeakButton text={c.word} />
-                  <span className={styles.it}>{c.it}</span>
+                  {SHOW_WRITTEN_ITALIAN && <span className={styles.it}>{c.it}</span>}
+                  <PronounceCheck target={c.word} compact />
                 </div>
                 <div className={styles.struct}>{c.structure}</div>
-                <div className={styles.example}>{c.example}</div>
+                <ExampleLine example={c.example} gloss={c.it} />
                 {c.note && (
                   <div className={styles.note}>
                     <Icon name="alert" size={14} /> {c.note}

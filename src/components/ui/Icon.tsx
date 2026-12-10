@@ -25,7 +25,13 @@ export type IconName =
   | "target"
   | "arrow-right"
   | "volume"
-  | "mic";
+  | "mic"
+  | "play"
+  | "pause"
+  | "prev"
+  | "next"
+  | "rewind"
+  | "forward";
 
 const PATHS: Record<IconName, string> = {
   home: "M3 11l9-8 9 8M5 10v10h14V10",
@@ -50,7 +56,17 @@ const PATHS: Record<IconName, string> = {
   "arrow-right": "M5 12h14M13 6l6 6-6 6",
   volume: "M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13",
   mic: "M12 2a3 3 0 00-3 3v6a3 3 0 006 0V5a3 3 0 00-3-3zM19 10a7 7 0 01-14 0M12 17v4M8 21h8",
+  // Transport glyphs are solid shapes, not outlines — see FILLED below.
+  play: "M7 4v16l13-8z",
+  pause: "M6.5 4.5h3.6v15H6.5zM13.9 4.5h3.6v15h-3.6z",
+  prev: "M6 5h2.4v14H6zM20 5v14l-10.2-7z",
+  next: "M15.6 5H18v14h-2.4zM4 5v14l10.2-7z",
+  rewind: "M11.5 5v14L2 12zM22 5v14l-9.5-7z",
+  forward: "M2 5v14l9.5-7zM12.5 5v14L22 12z",
 };
+
+/** Icons drawn as solid shapes: stroking a triangle leaves it hollow. */
+const FILLED = new Set<IconName>(["play", "pause", "prev", "next", "rewind", "forward"]);
 
 interface IconProps extends SVGProps<SVGSVGElement> {
   name: IconName;
@@ -59,13 +75,14 @@ interface IconProps extends SVGProps<SVGSVGElement> {
 }
 
 export function Icon({ name, size = 20, title, ...rest }: IconProps) {
+  const filled = FILLED.has(name);
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
+      fill={filled ? "currentColor" : "none"}
+      stroke={filled ? "none" : "currentColor"}
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"

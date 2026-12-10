@@ -65,6 +65,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute(() => import("@/pages/ReviewPage"), (m) => m.ReviewPage),
       },
       {
+        path: "shadow",
+        lazy: lazyRoute(() => import("@/pages/ShadowingPage"), (m) => m.ShadowingPage),
+      },
+      {
         path: "explore/:section",
         lazy: lazyRoute(
           () => import("@/pages/ExploreSectionPage"),

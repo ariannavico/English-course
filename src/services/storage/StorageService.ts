@@ -38,6 +38,10 @@ export const STORAGE_KEYS = {
   vocabLevels: "vocabLevels",
   projects: "projects",
   shadowing: "shadowing",
+  /** Texts the learner pasted into the shadowing trainer, plus their progress. */
+  shadowDecks: "shadowDecks",
+  /** Consent to the online translator, and the lines already translated. */
+  translations: "translations",
   // Second-release unified model (feat/second-release, Phase 1).
   units: "units",
   reviewItems: "reviewItems",

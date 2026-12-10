@@ -2,8 +2,22 @@ import { describe, expect, it } from "vitest";
 import { navItems } from "@/components/layout/navItems";
 
 describe("navigation structure", () => {
-  it("is the two-surface nav: Dashboard + Explore", () => {
-    expect(navItems.map((i) => i.to)).toEqual(["/dashboard", "/explore"]);
+  it("is the two surfaces, then the cross-section tools", () => {
+    expect(navItems.map((i) => i.to)).toEqual([
+      "/dashboard",
+      "/explore",
+      "/review",
+      "/shadow",
+    ]);
+  });
+
+  it("groups the tools under one heading, below the surfaces", () => {
+    const [dashboard, explore, review, shadow] = navItems;
+    expect(dashboard.group).toBeUndefined();
+    expect(explore.group).toBeUndefined();
+    expect(review.group).toBe("Allenamento");
+    // Only the first item of a group carries the heading.
+    expect(shadow.group).toBeUndefined();
   });
 
   it("routes are unique and absolute", () => {

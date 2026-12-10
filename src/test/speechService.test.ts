@@ -1,0 +1,362 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SpeechService } from "@/services/speech/SpeechService";
+
+/** The DOM types want an event object; the service ignores it. */
+const EVENT = {} as SpeechSynthesisEvent;
+
+/**
+ * A stand-in for a browser speech engine that ACCEPTS text and never speaks it
+ * — the state Chrome and embedded webviews fall into, where `speaking` goes
+ * true but no `start` event ever arrives. Cancelling fires `error: canceled` on
+ * a later tick, which is what made the first version of the retry silently die.
+ */
+class StuckSynth {
+  speaking = false;
+  pending = false;
+  spoken: SpeechSynthesisUtterance[] = [];
+  cancelled = 0;
+  private queue: SpeechSynthesisUtterance[] = [];
+
+  voices: { name: string; lang: string; localService: boolean }[] = [
+    { name: "Daniel", lang: "en-GB", localService: true },
+  ];
+  private listeners: (() => void)[] = [];
+
+  getVoices() {
+    return this.voices;
+  }
+  paused = false;
+  pauseCalls = 0;
+  resumeCalls = 0;
+
+  pause() {
+    this.paused = true;
+    this.pauseCalls++;
+  }
+  resume() {
+    this.paused = false;
+    this.resumeCalls++;
+  }
+  addEventListener(_type: string, fn: () => void) {
+    this.listeners.push(fn);
+  }
+  removeEventListener(_type: string, fn: () => void) {
+    this.listeners = this.listeners.filter((l) => l !== fn);
+  }
+  /** Chrome fills the list later and announces it. */
+  deliverVoices() {
+    this.voices = [{ name: "Daniel", lang: "en-GB", localService: true }];
+    for (const fn of [...this.listeners]) fn();
+  }
+  speak(u: SpeechSynthesisUtterance) {
+    this.speaking = true;
+    this.spoken.push(u);
+    this.queue.push(u);
+  }
+  cancel() {
+    this.cancelled++;
+    const dropped = this.queue;
+    this.queue = [];
+    this.speaking = false;
+    // The real engine reports the cancellation asynchronously.
+    setTimeout(() => {
+      for (const u of dropped) u.onerror?.({ error: "canceled" } as SpeechSynthesisErrorEvent);
+    }, 0);
+  }
+}
+
+class FakeUtterance {
+  lang = "";
+  rate = 1;
+  voice: unknown = null;
+  onstart: (() => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror: ((e: unknown) => void) | null = null;
+  constructor(public text: string) {}
+}
+
+let synth: StuckSynth;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  synth = new StuckSynth();
+  vi.stubGlobal("SpeechSynthesisUtterance", FakeUtterance);
+  Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("SpeechService — an engine that never speaks", () => {
+  it("warns about the silence without ever cancelling the utterance", () => {
+    const service = new SpeechService();
+    const onStall = vi.fn();
+    const onStart = vi.fn();
+
+    service.speak("hello there", { onStall, onStart });
+    vi.advanceTimersByTime(1);
+    expect(synth.spoken).toHaveLength(1);
+    expect(onStall).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1600);
+    expect(onStall).toHaveBeenCalledTimes(1);
+    expect(onStart).not.toHaveBeenCalled();
+    // The crucial part: nothing was cancelled and nothing was spoken twice, so
+    // an engine that is merely slow still gets to be heard.
+    expect(synth.cancelled).toBe(0);
+    expect(synth.spoken).toHaveLength(1);
+  });
+
+  it("lets a slow engine through: a late start is still a start", () => {
+    const service = new SpeechService();
+    const onStall = vi.fn();
+    const onStart = vi.fn();
+
+    service.speak("hello there", { onStall, onStart });
+    vi.advanceTimersByTime(900); // slower than a snappy engine, still fine
+    synth.spoken[0].onstart?.(EVENT);
+
+    vi.advanceTimersByTime(3000);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStall).not.toHaveBeenCalled();
+    expect(synth.cancelled).toBe(0);
+  });
+
+  it("says nothing about a stall when the engine starts at once", () => {
+    const service = new SpeechService();
+    const onStall = vi.fn();
+    const onEnd = vi.fn();
+
+    service.speak("hello there", { onStall, onEnd });
+    vi.advanceTimersByTime(1);
+    synth.spoken[0].onstart?.(EVENT);
+
+    vi.advanceTimersByTime(3000);
+    expect(onStall).not.toHaveBeenCalled();
+
+    synth.spoken[0].onend?.(EVENT);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a wedged queue on the next attempt, so pressing play again recovers", () => {
+    const service = new SpeechService();
+    service.speak("first");
+    vi.advanceTimersByTime(2000); // stuck: speaking, never started
+
+    service.speak("second");
+    expect(synth.cancelled).toBe(1);
+    // Chrome drops an utterance spoken in the same tick as the cancel, so the
+    // second one waits a moment.
+    expect(synth.spoken).toHaveLength(1);
+    vi.advanceTimersByTime(200);
+    expect(synth.spoken).toHaveLength(2);
+  });
+
+  it("ignores a cancelled utterance reporting back after another took over", () => {
+    const service = new SpeechService();
+    const firstEnd = vi.fn();
+    service.speak("first", { onEnd: firstEnd });
+    vi.advanceTimersByTime(1);
+    const first = synth.spoken[0];
+
+    service.speak("second");
+    vi.advanceTimersByTime(200);
+    first.onerror?.({ error: "canceled" } as SpeechSynthesisErrorEvent);
+    expect(firstEnd).not.toHaveBeenCalled();
+  });
+
+  it("prefers a British on-device voice over whatever comes first", () => {
+    const service = new SpeechService();
+    service.speak("hello");
+    vi.advanceTimersByTime(1);
+    expect((synth.spoken[0].voice as { name: string }).name).toBe("Daniel");
+    // The lang is taken from the voice: a mismatch can silence Chrome.
+    expect(synth.spoken[0].lang).toBe("en-GB");
+  });
+
+  it("waits for Chrome's voice list instead of speaking into the void", () => {
+    synth.voices = []; // Chrome before `voiceschanged`
+    const service = new SpeechService();
+
+    service.speak("hello");
+    vi.advanceTimersByTime(200);
+    expect(synth.spoken).toHaveLength(0);
+
+    synth.deliverVoices();
+    vi.advanceTimersByTime(1);
+    expect(synth.spoken).toHaveLength(1);
+    expect((synth.spoken[0].voice as { name: string }).name).toBe("Daniel");
+  });
+
+  it("speaks anyway if the voice list never turns up", () => {
+    synth.voices = [];
+    const service = new SpeechService();
+
+    service.speak("hello");
+    vi.advanceTimersByTime(1200);
+    expect(synth.spoken).toHaveLength(1);
+    expect(synth.spoken[0].lang).toBe("en-GB");
+  });
+});
+
+describe("SpeechService — holding a line and picking it up", () => {
+  /** Speak and let the engine actually start, as a working browser would. */
+  function speakAndStart(service: SpeechService) {
+    service.speak("a line to hold");
+    vi.advanceTimersByTime(1);
+    synth.spoken[synth.spoken.length - 1].onstart?.(EVENT);
+  }
+
+  it("pauses the engine and reports it", () => {
+    const service = new SpeechService();
+    speakAndStart(service);
+
+    service.pauseSpeaking();
+    expect(synth.paused).toBe(true);
+    expect(service.isPaused()).toBe(true);
+  });
+
+  it("leaves a deliberate pause alone — the keepalive must not restart it", () => {
+    const service = new SpeechService();
+    speakAndStart(service);
+    service.pauseSpeaking();
+    const resumesWhenPaused = synth.resumeCalls;
+
+    vi.advanceTimersByTime(40_000); // several keepalive ticks
+    expect(synth.resumeCalls).toBe(resumesWhenPaused);
+    expect(synth.paused).toBe(true);
+    expect(service.isPaused()).toBe(true);
+  });
+
+  it("picks the line up again where it stopped", () => {
+    const service = new SpeechService();
+    speakAndStart(service);
+    service.pauseSpeaking();
+
+    service.resumeSpeaking();
+    expect(synth.paused).toBe(false);
+    expect(service.isPaused()).toBe(false);
+    // Resumed, not re-spoken: the engine was never handed the text twice.
+    expect(synth.spoken).toHaveLength(1);
+  });
+
+  it("does nothing when there is nothing to pause or resume", () => {
+    const service = new SpeechService();
+    service.pauseSpeaking();
+    expect(service.isPaused()).toBe(false);
+    service.resumeSpeaking();
+    expect(service.isPaused()).toBe(false);
+  });
+
+  it("clears the pause when another line is asked for", () => {
+    const service = new SpeechService();
+    speakAndStart(service);
+    service.pauseSpeaking();
+    expect(service.isPaused()).toBe(true);
+
+    service.speak("the next line");
+    expect(service.isPaused()).toBe(false);
+  });
+
+  it("clears the pause when speech is stopped outright", () => {
+    const service = new SpeechService();
+    speakAndStart(service);
+    service.pauseSpeaking();
+
+    service.stopSpeaking();
+    expect(service.isPaused()).toBe(false);
+  });
+
+  it("keeps nudging an engine that is merely playing", () => {
+    const service = new SpeechService();
+    speakAndStart(service);
+    const before = synth.pauseCalls;
+
+    vi.advanceTimersByTime(11_000);
+    expect(synth.pauseCalls).toBeGreaterThan(before);
+    expect(synth.paused).toBe(false); // nudged, then let go again
+  });
+});
+
+/**
+ * A recogniser that revises what it heard as the learner keeps talking, which
+ * is how the real one behaves: several partial transcripts, then the whole.
+ */
+class ChattyRecognition {
+  static last: ChattyRecognition | null = null;
+  lang = "";
+  interimResults = false;
+  continuous = false;
+  maxAlternatives = 1;
+  onresult: ((e: unknown) => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  started = false;
+
+  constructor() {
+    ChattyRecognition.last = this;
+  }
+  start() {
+    this.started = true;
+  }
+  stop() {
+    this.onend?.();
+  }
+  /** Deliver one more word, as the engine would. */
+  hear(words: string[], isFinal = false) {
+    this.onresult?.({
+      results: words.map((w) => Object.assign([{ transcript: w }], { isFinal })),
+    });
+  }
+}
+
+describe("SpeechService — judging what was actually said", () => {
+  beforeEach(() => {
+    vi.stubGlobal("SpeechRecognition", ChattyRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", ChattyRecognition);
+  });
+
+  it("settles on the whole sentence, not on the part heard first", () => {
+    const service = new SpeechService();
+    const seen: string[] = [];
+    let settled: string | null = null;
+    service.listen({
+      onResult: (t) => seen.push(t),
+      onSettled: (t) => {
+        settled = t;
+      },
+    });
+
+    const rec = ChattyRecognition.last!;
+    rec.hear(["Why don't we ", "leave it at "]);
+    rec.hear(["Why don't we ", "leave it at ", "that"], true);
+    rec.stop();
+
+    expect(seen).toEqual(["Why don't we leave it at", "Why don't we leave it at that"]);
+    // The score must be taken from this, or "that" is marked as never said.
+    expect(settled).toBe("Why don't we leave it at that");
+  });
+
+  it("settles even when no result was ever marked final", () => {
+    const service = new SpeechService();
+    let settled: string | null = null;
+    service.listen({ onResult: () => {}, onSettled: (t) => (settled = t) });
+
+    const rec = ChattyRecognition.last!;
+    rec.hear(["Nothing to "]);
+    rec.hear(["Nothing to ", "say"]);
+    rec.stop();
+
+    expect(settled).toBe("Nothing to say");
+  });
+
+  it("settles on nothing when the learner said nothing", () => {
+    const service = new SpeechService();
+    let settled: string | null = null;
+    service.listen({ onResult: () => {}, onSettled: (t) => (settled = t) });
+    ChattyRecognition.last!.stop();
+    expect(settled).toBe("");
+  });
+});

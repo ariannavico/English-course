@@ -25,15 +25,29 @@ const VERDICT = {
 } as const;
 
 /** Record the learner saying `target` and give instant feedback by comparing the
- * speech-recognition transcript. Hidden where recognition isn't supported. */
-export function PronounceCheck({ target }: { target: string }) {
-  const { canListen, listening, transcript, startListening, stopListening } = useSpeech();
+ * speech-recognition transcript. Hidden where recognition isn't supported.
+ * `compact` is for dense lists: a small round button instead of a labelled one. */
+export function PronounceCheck({ target, compact = false }: { target: string; compact?: boolean }) {
+  const { canListen, listening, transcript, finalTranscript, startListening, stopListening } =
+    useSpeech();
   const [verdict, setVerdict] = useState<Verdict | null>(null);
+  // Only judge an attempt the learner has just made. Without this, a transcript
+  // left over from an earlier word is scored against whatever is on screen now.
+  const [attempting, setAttempting] = useState(false);
 
-  // Evaluate once recognition stops and we have something.
   useEffect(() => {
-    if (!listening && transcript) setVerdict(judge(target, transcript));
-  }, [listening, transcript, target]);
+    // The settled transcript only: an interim one judges half a word.
+    if (attempting && !listening && finalTranscript) {
+      setVerdict(judge(target, finalTranscript));
+      setAttempting(false);
+    }
+  }, [attempting, listening, finalTranscript, target]);
+
+  // A different word is a different attempt.
+  useEffect(() => {
+    setVerdict(null);
+    setAttempting(false);
+  }, [target]);
 
   if (!canListen) return null;
 
@@ -42,25 +56,30 @@ export function PronounceCheck({ target }: { target: string }) {
       stopListening();
     } else {
       setVerdict(null);
+      setAttempting(true);
       startListening();
     }
   }
 
+  const label = listening ? "Ferma" : `Prova a dire "${target}"`;
+
   return (
-    <div className={styles.wrap}>
+    <div className={compact ? styles.wrapInline : styles.wrap}>
       <button
         type="button"
-        className={`${styles.mic} ${listening ? styles.recording : ""}`}
+        className={`${compact ? styles.micSmall : styles.mic} ${listening ? styles.recording : ""}`}
         onClick={toggle}
-        aria-label={listening ? "Ferma" : "Prova a pronunciare"}
-        title={listening ? "Ferma" : "Prova a pronunciare"}
+        aria-label={label}
+        title={label}
       >
-        <Icon name="mic" size={16} />
-        {listening ? "Sto ascoltando…" : "Prova a dirlo"}
+        <Icon name="mic" size={compact ? 14 : 16} />
+        {!compact && (listening ? "Sto ascoltando…" : "Prova a dirlo")}
       </button>
-      {(transcript || verdict) && (
+      {(attempting || transcript || verdict) && (
         <div className={styles.result}>
-          {transcript && <span className={styles.heard}>“{transcript}”</span>}
+          {(finalTranscript || transcript) && (
+            <span className={styles.heard}>“{finalTranscript || transcript}”</span>
+          )}
           {verdict && <span className={styles[VERDICT[verdict].cls]}>{VERDICT[verdict].label}</span>}
         </div>
       )}

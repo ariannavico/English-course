@@ -11,11 +11,15 @@ export interface NavItem {
 }
 
 /**
- * Single source of truth for navigation. The app has two surfaces on the same
+ * Single source of truth for navigation. The app has two SURFACES on the same
  * content sections: the Dashboard (progress + study & verify) and Explore
- * (consult the content). Everything else was removed in the cleanup.
+ * (consult the content). Under them sit the TOOLS — practice that runs across
+ * sections rather than inside one. They were reachable only from a Dashboard
+ * tile, which nobody found, so they get their own group here.
  */
 export const navItems: NavItem[] = [
   { to: "/dashboard", label: "Dashboard", icon: "monitor", mobile: true },
   { to: "/explore", label: "Explore", icon: "book", mobile: true },
+  { to: "/review", label: "Ripasso", icon: "repeat", group: "Allenamento", mobile: true },
+  { to: "/shadow", label: "Ascolta e ripeti", icon: "mic", mobile: true },
 ];

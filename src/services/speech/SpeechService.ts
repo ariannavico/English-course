@@ -7,6 +7,38 @@
 
 export type RecognitionHandle = { stop: () => void };
 
+/** What the engine last did, so a silent browser can be asked why. */
+export interface SpeechDiagnostics {
+  supported: boolean;
+  voiceCount: number;
+  englishVoices: string[];
+  chosenVoice: string | null;
+  lastSpoken: string | null;
+  lastEvent: "nessuno" | "start" | "end" | "error";
+  lastError: string | null;
+  engine: { speaking: boolean; pending: boolean; paused: boolean };
+}
+
+/** How long to wait for `start` before warning that nothing is coming out. Long
+ * enough that an engine warming up its voice is not accused of being broken. */
+const SPEECH_START_TIMEOUT_MS = 1500;
+
+/** Chrome drops an utterance spoken in the same tick as a cancel(). */
+const AFTER_CANCEL_DELAY_MS = 150;
+
+/** Chrome's longest wait for its voice list before we give up and speak anyway. */
+const VOICES_TIMEOUT_MS = 1000;
+
+/** Chrome stops mid-sentence after ~15s unless the engine is nudged. */
+const KEEPALIVE_MS = 10_000;
+
+/** Stop an utterance we have given up on from reporting back. */
+function detach(u: SpeechSynthesisUtterance): void {
+  u.onstart = null;
+  u.onend = null;
+  u.onerror = null;
+}
+
 export class SpeechService {
   private synth: SpeechSynthesis | null =
     typeof window !== "undefined" ? window.speechSynthesis ?? null : null;
@@ -14,6 +46,24 @@ export class SpeechService {
   /** Kept so the utterance isn't garbage-collected mid-speech (a Chrome bug that
    * otherwise cuts playback short or stops it starting at all). */
   private current: SpeechSynthesisUtterance | null = null;
+
+  /** Pending "did it actually start?" check for the utterance in `current`. */
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+
+  /** Keeps Chrome from parking the engine in the middle of a long sentence. */
+  private keepalive: ReturnType<typeof setInterval> | null = null;
+
+  /** A queued start, cancelled if another line is asked for first. */
+  private pendingStart: ReturnType<typeof setTimeout> | null = null;
+
+  /* What happened last, kept only so the UI can report a silent engine. */
+  private lastEvent: SpeechDiagnostics["lastEvent"] = "nessuno";
+  private lastError: string | null = null;
+  private lastSpoken: string | null = null;
+  private chosenVoice: string | null = null;
+
+  /** The learner pressed pause: the keepalive must not undo that. */
+  private userPaused = false;
 
   constructor() {
     // Voices load lazily in some browsers; prime the list so the first click can
@@ -35,56 +85,297 @@ export class SpeechService {
     );
   }
 
-  /** Speak text with a British English voice. Interrupts anything already playing. */
-  speak(text: string, opts: { rate?: number; onEnd?: () => void } = {}): void {
+  /**
+   * Pick the voice to read English with. Two traps on real machines: Chrome's
+   * remote "Google" voices stream from the network and can stay silent, and
+   * macOS ships novelty voices (bells, bubbles, "bad news") that are also
+   * tagged English — taking the first local English voice can land on one of
+   * those. So we ask for known-good speakers by name first, and only then fall
+   * back to whatever English voice exists.
+   */
+  private pickVoice(): SpeechSynthesisVoice | undefined {
+    const en = (this.synth?.getVoices() ?? []).filter((v) =>
+      v.lang.toLowerCase().startsWith("en"),
+    );
+    if (en.length === 0) return undefined;
+    const byName = (name: string) =>
+      en.find((v) => v.name.toLowerCase().startsWith(name) && v.localService);
+    return (
+      // British first — the app teaches en-GB.
+      byName("daniel") ??
+      byName("serena") ??
+      byName("kate") ??
+      byName("arthur") ??
+      // Then dependable en-US system voices.
+      byName("samantha") ??
+      byName("alex") ??
+      byName("allison") ??
+      en.find((v) => v.lang === "en-GB" && v.localService) ??
+      en.find((v) => v.localService) ??
+      en.find((v) => v.lang === "en-GB") ??
+      en[0]
+    );
+  }
+
+  /**
+   * Speak text with an English voice. Interrupts anything already playing.
+   *
+   * `speechSynthesis` looks simple and behaves badly, differently per browser.
+   * Safari just works. Chrome needs all of the following, and goes silent —
+   * with no error — if any is missing:
+   *   · its voice list loads asynchronously, and speaking before it arrives can
+   *     be dropped, so we wait (briefly) for `voiceschanged`;
+   *   · an utterance spoken in the same tick as a `cancel()` is swallowed, so a
+   *     cancel is followed by a short pause;
+   *   · `lang` and `voice` must agree — an en-GB lang with an en-US voice can
+   *     produce nothing, so the lang is taken FROM the chosen voice;
+   *   · it parks the engine mid-sentence after about fifteen seconds, hence the
+   *     `resume()` keepalive while speaking.
+   *
+   * The start watch is PASSIVE: it never cancels. An earlier version retried by
+   * cancelling, which silenced engines that were merely slow to warm up — the
+   * worse failure by far, since a late start is still heard and a cancelled one
+   * never is. A silent engine only reports itself through `onStall`, and
+   * `onStart` lets the caller take that warning back if sound arrives late.
+   */
+  speak(
+    text: string,
+    opts: {
+      rate?: number;
+      onEnd?: () => void;
+      onStart?: () => void;
+      /** The engine took the text but was still silent after a second and a half. */
+      onStall?: () => void;
+    } = {},
+  ): void {
     const synth = this.synth;
     if (!synth) {
       opts.onEnd?.();
       return;
     }
-    // Chrome can leave synthesis paused after inactivity — make sure it's running.
+
+    // Drop anything already queued up by us, then clear the engine.
+    this.userPaused = false;
+    this.cancelPendingStart();
+    this.clearWatchdog();
+    this.stopKeepalive();
+    if (this.current) detach(this.current); // the previous utterance is done with
+    this.current = null;
+
     try {
-      synth.resume();
+      synth.resume(); // Chrome can leave synthesis paused after inactivity.
     } catch {
       /* not all engines implement resume */
     }
-    // Only cancel when something is actually playing: calling cancel() right
-    // before speak() on an idle engine can swallow the new utterance (Chrome bug).
-    if (synth.speaking || synth.pending) synth.cancel();
 
+    const hadToCancel = synth.speaking || synth.pending;
+    if (hadToCancel) synth.cancel();
+
+    this.whenVoicesReady(() => {
+      const delay = hadToCancel ? AFTER_CANCEL_DELAY_MS : 0;
+      this.pendingStart = setTimeout(() => {
+        this.pendingStart = null;
+        this.start(synth, text, opts);
+      }, delay);
+    });
+  }
+
+  /** Build the utterance and hand it to the engine. */
+  private start(
+    synth: SpeechSynthesis,
+    text: string,
+    opts: { rate?: number; onEnd?: () => void; onStart?: () => void; onStall?: () => void },
+  ): void {
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = "en-GB";
     u.rate = opts.rate ?? 1;
-    // Prefer an on-device English voice: Chrome's remote "Google" voices stream
-    // from the network and can stay silent, while the OS voice always plays.
-    const en = synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith("en"));
-    const voice =
-      en.find((v) => v.lang === "en-GB" && v.localService) ??
-      en.find((v) => v.localService) ??
-      en.find((v) => v.lang === "en-GB") ??
-      en[0];
-    if (voice) u.voice = voice;
+    const voice = this.pickVoice();
+    if (voice) {
+      u.voice = voice;
+      u.lang = voice.lang; // must match the voice, or Chrome may say nothing
+      this.chosenVoice = `${voice.name} (${voice.lang})`;
+    } else {
+      u.lang = "en-GB";
+      this.chosenVoice = null;
+    }
+    this.lastSpoken = text;
+    this.lastEvent = "nessuno";
+    this.lastError = null;
+
     const done = () => {
+      // A cancelled utterance can report back late, once another has the slot.
+      if (this.current !== u) return;
+      this.clearWatchdog();
+      this.stopKeepalive();
       this.current = null;
       opts.onEnd?.();
     };
-    u.onend = done;
-    u.onerror = done;
-    if (this.current) this.current.onend = null; // detach the previous utterance
+    u.onstart = () => {
+      this.lastEvent = "start";
+      this.clearWatchdog();
+      this.startKeepalive();
+      opts.onStart?.();
+    };
+    u.onend = () => {
+      if (this.current === u) this.lastEvent = "end";
+      done();
+    };
+    u.onerror = (e) => {
+      if (this.current === u) {
+        this.lastEvent = "error";
+        this.lastError = (e as SpeechSynthesisErrorEvent).error ?? "sconosciuto";
+      }
+      done();
+    };
+
     this.current = u; // retain against garbage collection until it finishes
     synth.speak(u);
+
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      if (this.current === u) opts.onStall?.();
+    }, SPEECH_START_TIMEOUT_MS);
+  }
+
+  /**
+   * Run `go` once the voice list exists. Chrome fills it asynchronously and
+   * reports it through `voiceschanged`; if it never arrives we go ahead anyway
+   * rather than leaving the learner with a dead button.
+   */
+  private whenVoicesReady(go: () => void): void {
+    const synth = this.synth;
+    if (!synth || synth.getVoices().length > 0) {
+      go();
+      return;
+    }
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      synth.removeEventListener?.("voiceschanged", run);
+      go();
+    };
+    synth.addEventListener?.("voiceschanged", run);
+    setTimeout(run, VOICES_TIMEOUT_MS);
+  }
+
+  private startKeepalive(): void {
+    this.stopKeepalive();
+    this.keepalive = setInterval(() => {
+      const synth = this.synth;
+      if (!synth || !synth.speaking) {
+        this.stopKeepalive();
+        return;
+      }
+      // Nudging a deliberately paused engine would restart it under the
+      // learner's hands, so a pause they asked for is left strictly alone.
+      if (this.userPaused) return;
+      try {
+        synth.pause();
+        synth.resume();
+      } catch {
+        /* engines that don't implement it don't need it */
+      }
+    }, KEEPALIVE_MS);
+  }
+
+  private stopKeepalive(): void {
+    if (this.keepalive != null) {
+      clearInterval(this.keepalive);
+      this.keepalive = null;
+    }
+  }
+
+  private cancelPendingStart(): void {
+    if (this.pendingStart != null) {
+      clearTimeout(this.pendingStart);
+      this.pendingStart = null;
+    }
+  }
+
+  /** Hold the current line where it is; `resumeSpeaking` picks it up there. */
+  pauseSpeaking(): void {
+    const synth = this.synth;
+    if (!synth || !synth.speaking || this.userPaused) return;
+    try {
+      synth.pause();
+      this.userPaused = true;
+    } catch {
+      /* an engine that can't pause simply keeps going */
+    }
+  }
+
+  resumeSpeaking(): void {
+    const synth = this.synth;
+    if (!synth || !this.userPaused) return;
+    this.userPaused = false;
+    try {
+      synth.resume();
+    } catch {
+      /* nothing to resume */
+    }
+  }
+
+  isPaused(): boolean {
+    return this.userPaused;
+  }
+
+  /**
+   * A snapshot of what the engine is doing. Chrome can stay silent without
+   * raising anything, so when the UI reports a stall it shows this instead of
+   * asking the learner to open a developer console.
+   */
+  diagnostics(): SpeechDiagnostics {
+    const synth = this.synth;
+    const voices = synth?.getVoices() ?? [];
+    const english = voices.filter((v) => v.lang.toLowerCase().startsWith("en"));
+    return {
+      supported: synth !== null,
+      voiceCount: voices.length,
+      englishVoices: english
+        .slice(0, 12)
+        .map((v) => `${v.name} ${v.lang}${v.localService ? " locale" : " rete"}`),
+      chosenVoice: this.chosenVoice,
+      lastSpoken: this.lastSpoken,
+      lastEvent: this.lastEvent,
+      lastError: this.lastError,
+      engine: {
+        speaking: synth?.speaking ?? false,
+        pending: synth?.pending ?? false,
+        paused: synth?.paused ?? false,
+      },
+    };
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdog != null) {
+      clearTimeout(this.watchdog);
+      this.watchdog = null;
+    }
   }
 
   stopSpeaking(): void {
+    this.userPaused = false;
+    this.cancelPendingStart();
+    this.clearWatchdog();
+    this.stopKeepalive();
+    if (this.current) detach(this.current);
+    this.current = null;
     this.synth?.cancel();
   }
 
   /**
-   * Start recognition. Calls `onResult` with the (interim/final) transcript and
-   * `onEnd` when it stops. Returns a handle to stop early, or null if unsupported.
+   * Start recognition.
+   *
+   * `onResult` fires repeatedly while the learner speaks, with the transcript
+   * so far — the engine revises it as it hears more, so an early call holds
+   * only part of what was said. `onSettled` fires once at the end with the
+   * last and fullest version: that is the one to judge an attempt by. Scoring
+   * an interim transcript marks words wrong that the learner did say.
    */
   listen(handlers: {
     onResult: (transcript: string, isFinal: boolean) => void;
+    /** The complete transcript, once recognition has stopped. */
+    onSettled?: (transcript: string) => void;
     onEnd?: () => void;
     onError?: (message: string) => void;
   }): RecognitionHandle | null {
@@ -97,6 +388,9 @@ export class SpeechService {
     rec.continuous = true;
     rec.maxAlternatives = 1;
 
+    // The fullest transcript seen so far, which is what the attempt is judged on.
+    let settled = "";
+
     rec.onresult = (e) => {
       let transcript = "";
       let isFinal = false;
@@ -105,10 +399,14 @@ export class SpeechService {
         transcript += r[0].transcript;
         if (r.isFinal) isFinal = true;
       }
-      handlers.onResult(transcript.trim(), isFinal);
+      settled = transcript.trim();
+      handlers.onResult(settled, isFinal);
     };
     rec.onerror = () => handlers.onError?.("Speech recognition error");
-    rec.onend = () => handlers.onEnd?.();
+    rec.onend = () => {
+      handlers.onSettled?.(settled);
+      handlers.onEnd?.();
+    };
 
     try {
       rec.start();
