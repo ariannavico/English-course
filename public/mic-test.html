@@ -109,10 +109,15 @@
     <script>
       // Deliberately plain: no framework, no build, nothing of the app's own.
       // If this page cannot listen either, the cause is the phone, not the app.
-      var Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+      // Looked up when a button is pressed, not once at load: a recogniser
+      // that only turns up later still works, and it lets this page be driven
+      // by a stand-in while we check that it reports what it hears.
+      function recogniser() {
+        return window.SpeechRecognition || window.webkitSpeechRecognition;
+      }
       var support = document.getElementById("support");
-      support.textContent = Ctor ? "sì" : "no";
-      support.className = "value " + (Ctor ? "yes" : "no");
+      support.textContent = recogniser() ? "sì" : "no";
+      support.className = "value " + (recogniser() ? "yes" : "no");
       document.getElementById("ua").textContent = navigator.userAgent;
 
       var events = document.getElementById("events");
@@ -132,6 +137,7 @@
       }
 
       function listen() {
+        var Ctor = recogniser();
         if (!Ctor) {
           note("niente da provare: Safari non offre la funzione");
           return;
@@ -141,7 +147,10 @@
         var rec = new Ctor();
         rec.lang = "en-GB";
         rec.interimResults = true;
-        rec.onstart = function () { note("partito"); };
+        rec.onstart = function () {
+          statusBox.textContent = "PARLA ORA";
+          note("partito");
+        };
         rec.onaudiostart = function () {
           // The difference that matters: a microphone opened onto a dead audio
           // route never reports this, however long she talks.
@@ -156,6 +165,9 @@
           for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
           if (t) gotWords = true;
           heard.textContent = t || "—";
+          // Written as it arrives, including the half-formed guesses: seeing
+          // the words appear while she speaks is the only proof that carries.
+          if (t) statusBox.textContent = "Sento: " + t;
           note("risultato");
         };
         rec.onerror = function (e) {
@@ -166,11 +178,17 @@
         };
         rec.onend = function () {
           note("finito");
+          if (!gotWords) statusBox.textContent = "Non ha capito niente.";
           verdict();
         };
         try {
           rec.start();
           note("richiesto");
+          // An engine that opens and then never closes would leave her with no
+          // verdict at all, which is the one outcome this page must not have.
+          setTimeout(function () {
+            try { rec.stop(); } catch (e) { /* already gone */ }
+          }, 6000);
         } catch (err) {
           errorBox.textContent = String((err && err.message) || err);
           note("rifiutato subito");
@@ -236,7 +254,7 @@
 
       document.getElementById("go3").addEventListener("click", function () {
         reset(false);
-        if (!Ctor) {
+        if (!recogniser()) {
           note("niente da provare: Safari non offre la funzione");
           return;
         }
@@ -249,7 +267,7 @@
         }
 
         function attempt() {
-          var rec = new Ctor();
+          var rec = new (recogniser())();
           rec.lang = "en-GB";
           rec.interimResults = true;
           var killed = false;
@@ -311,7 +329,7 @@
 
       document.getElementById("go4").addEventListener("click", function () {
         reset(true);
-        if (!Ctor || !window.speechSynthesis) {
+        if (!recogniser() || !window.speechSynthesis) {
           note("qui non si può provare");
           return;
         }
@@ -345,7 +363,7 @@
         }
 
         function listenToHer(label) {
-          var rec = new Ctor();
+          var rec = new (recogniser())();
           rec.lang = "en-GB";
           rec.interimResults = true;
           var words = "";
@@ -359,6 +377,7 @@
             for (var i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
             if (s.trim()) words = s.trim();
             heard.textContent = words;
+            if (words) say("Sento: " + words);
           };
           rec.onerror = function (e) {
             var code = (e && e.error) || "sconosciuto";
