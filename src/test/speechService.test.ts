@@ -584,3 +584,84 @@ describe("SpeechService — asking a phone for what it can actually do", () => {
     expect(AbortingRecognition.last?.interimResults).toBe(true);
   });
 });
+
+/** An engine that takes a stop and says nothing, as hers evidently does. */
+class StubbornRecognition {
+  static last: StubbornRecognition | null = null;
+  lang = "";
+  interimResults = false;
+  continuous = false;
+  maxAlternatives = 1;
+  onresult: ((e: unknown) => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror: ((e: { error: string }) => void) | null = null;
+  onaudiostart: (() => void) | null = null;
+  stopped = false;
+
+  constructor() {
+    StubbornRecognition.last = this;
+  }
+  start() {}
+  stop() {
+    this.stopped = true;
+  }
+  /** The engine finally admitting it has let the microphone go. */
+  letGo() {
+    this.onend?.();
+  }
+}
+
+describe("SpeechService — handing the microphone over, not snatching it", () => {
+  beforeEach(() => {
+    StubbornRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("navigator", { userAgent: "iPhone", maxTouchPoints: 5 });
+  });
+
+  it("does not open a second session while the first still holds it", () => {
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = StubbornRecognition.last;
+    service.listen({ onResult: () => {} });
+    // Starting here is exactly what her second tap did, and it was aborted.
+    expect(StubbornRecognition.last).toBe(first);
+    expect(first?.stopped).toBe(true);
+  });
+
+  it("opens it the moment the engine says it has let go", () => {
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = StubbornRecognition.last;
+    service.listen({ onResult: () => {} });
+    first?.letGo();
+    expect(StubbornRecognition.last).not.toBe(first);
+    expect(StubbornRecognition.last).not.toBeNull();
+  });
+
+  it("goes ahead anyway if the engine never admits it, rather than stranding her", () => {
+    vi.useFakeTimers();
+    try {
+      const service = new SpeechService();
+      service.listen({ onResult: () => {} });
+      const first = StubbornRecognition.last;
+      service.listen({ onResult: () => {} });
+      expect(StubbornRecognition.last).toBe(first);
+      vi.advanceTimersByTime(1600);
+      expect(StubbornRecognition.last).not.toBe(first);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a start that was called off while it waited", () => {
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = StubbornRecognition.last;
+    const second = service.listen({ onResult: () => {} });
+    second?.stop();
+    first?.letGo();
+    // Nothing should have opened behind her back after she stopped it.
+    expect(StubbornRecognition.last).toBe(first);
+  });
+});

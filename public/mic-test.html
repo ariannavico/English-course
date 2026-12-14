@@ -135,12 +135,48 @@
         events.textContent = log.join(" → ");
       }
 
+      // The session still open when a new one starts is what kills the new
+      // one — her second tap on button 1 proved it, with no voice involved.
+      // So we wait for the old one to actually report that it ended, instead
+      // of waiting a fixed time and hoping it has.
+      var openRec = null;
+      var afterEnd = null;
+
+      function whenFree(go) {
+        if (!openRec) return go();
+        var closing = openRec;
+        openRec = null;
+        afterEnd = go;
+        note("chiudo l'ascolto di prima");
+        try { closing.stop(); } catch (e) { /* already gone */ }
+        setTimeout(function () {
+          if (afterEnd === go) {
+            afterEnd = null;
+            note("chiusura non confermata, procedo");
+            go();
+          }
+        }, 2000);
+      }
+
+      function released() {
+        openRec = null;
+        var go = afterEnd;
+        if (go) {
+          afterEnd = null;
+          go();
+        }
+      }
+
       function listen() {
         var Ctor = recogniser();
         if (!Ctor) {
           note("niente da provare: Safari non offre la funzione");
           return;
         }
+        whenFree(function () { listenNow(Ctor); });
+      }
+
+      function listenNow(Ctor) {
         // Started straight from the tap, which is the friendliest case there is:
         // if even this fails, nothing the app does would have worked either.
         var rec = new Ctor();
@@ -181,9 +217,11 @@
           // contradict it by blaming her silence for a refused microphone.
           if (!gotWords) statusBox.textContent = failedWith ? "Microfono bloccato." : "Non ha capito niente.";
           verdict();
+          released();
         };
         try {
           rec.start();
+          openRec = rec;
           note("richiesto");
           // An engine that opens and then never closes would leave her with no
           // verdict at all, which is the one outcome this page must not have.

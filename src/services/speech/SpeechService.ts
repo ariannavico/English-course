@@ -50,6 +50,9 @@ const AFTER_CANCEL_DELAY_MS = 150;
 const VOICES_TIMEOUT_MS = 1000;
 
 /** Chrome stops mid-sentence after ~15s unless the engine is nudged. */
+/** How long to wait for a closing session to report that it has let go. */
+const RECOGNITION_RELEASE_MS = 1500;
+
 const KEEPALIVE_MS = 10_000;
 
 /** Stop an utterance we have given up on from reporting back. */
@@ -76,7 +79,10 @@ export class SpeechService {
   private recSession = 0;
   /** Sessions where sound actually reached the microphone. */
   private recAudio = 0;
-  private recCurrent: RecognitionHandle | null = null;
+  /** The engine session that currently holds the microphone, if any. */
+  private recOpen: RecognitionHandle | null = null;
+  /** A start that is waiting for the microphone to come free. */
+  private recWaiting: (() => void) | null = null;
 
   /** A queued start, cancelled if another line is asked for first. */
   private pendingStart: ReturnType<typeof setTimeout> | null = null;
@@ -453,14 +459,20 @@ export class SpeechService {
     // ours and stays quiet.
     const mySession = ++this.recSession;
     const mine = () => this.recSession === mySession;
-    this.stopCurrentRecognition();
 
-    const rec = new Ctor();
-    this.recSessions += 1;
+    let rec: SpeechRecognitionLike | null = null;
     let heardSomething = false;
     // Set when the stop came from us, so the abort it causes stays quiet.
     let weStopped = false;
-    rec.lang = "en-GB";
+    let abandoned = false;
+    // The fullest transcript seen so far, which is what the attempt is judged on.
+    let settled = "";
+
+    const begin = (): void => {
+      if (abandoned || !mine()) return;
+      rec = new Ctor();
+      this.recSessions += 1;
+      rec.lang = "en-GB";
     rec.interimResults = true;
     // Continuous listening is what breaks her iPhone, and we have the
     // measurement rather than a theory: the test page, which never asks for
@@ -470,9 +482,6 @@ export class SpeechService {
     // buys us nothing here and costs her the whole run.
     rec.continuous = !this.onApplePhone();
     rec.maxAlternatives = 1;
-
-    // The fullest transcript seen so far, which is what the attempt is judged on.
-    let settled = "";
 
     rec.onaudiostart = () => {
       if (!mine()) return;
@@ -511,32 +520,76 @@ export class SpeechService {
     };
     rec.onend = () => {
       if (!heardSomething) this.recEmpty += 1;
+      // Whatever is waiting for the microphone may have it now, and only now:
+      // this is the engine itself saying it has let go.
+      this.releaseRecognition();
       if (!mine()) return;
-      this.recCurrent = null;
       handlers.onSettled?.(settled);
       handlers.onEnd?.();
     };
 
-    try {
-      rec.start();
-    } catch {
-      return null;
-    }
-    const handle: RecognitionHandle = {
+      try {
+        rec.start();
+        this.recOpen = {
+          stop: () => {
+            weStopped = true;
+            rec?.stop();
+          },
+        };
+      } catch {
+        if (mine()) handlers.onError?.("start-failed");
+      }
+    };
+
+    this.startWhenFree(begin);
+
+    return {
       stop: () => {
+        abandoned = true;
         weStopped = true;
-        rec.stop();
+        if (this.recWaiting === begin) this.recWaiting = null;
+        try {
+          rec?.stop();
+        } catch {
+          /* it never started, which is stop enough */
+        }
       },
     };
-    this.recCurrent = handle;
-    return handle;
   }
 
-  /** Close the session that is open, if any, without blaming it on anyone. */
-  private stopCurrentRecognition(): void {
-    const previous = this.recCurrent;
-    this.recCurrent = null;
-    previous?.stop();
+  /**
+   * Hand the microphone over only once the engine says it has let go.
+   *
+   * Her second tap proved this on a page with no voice in it at all: a
+   * session started while the one before it is still open is aborted on the
+   * spot. Waiting a fixed time and hoping was what we did before, and hoping
+   * is what failed every line after the first.
+   */
+  private startWhenFree(go: () => void): void {
+    if (!this.recOpen) {
+      go();
+      return;
+    }
+    const closing = this.recOpen;
+    this.recOpen = null;
+    this.recWaiting = go;
+    closing.stop();
+    window.setTimeout(() => {
+      // An engine that never reports closing must not strand her either.
+      if (this.recWaiting === go) {
+        this.recWaiting = null;
+        go();
+      }
+    }, RECOGNITION_RELEASE_MS);
+  }
+
+  private releaseRecognition(): void {
+    this.recOpen = null;
+    const go = this.recWaiting;
+    if (go) {
+      this.recWaiting = null;
+      go();
+    }
   }
 }
 
