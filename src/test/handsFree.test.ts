@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { MIC_LOG_LIMIT, withRun, type MicRun } from "@/features/shadowing/micLog";
+import { runAsText } from "@/features/shadowing/AudioDiagnostics";
+
 import {
   afterRecognitionClosed,
   MAX_RESTARTS,
@@ -197,5 +200,37 @@ describe("a microphone that stops answering", () => {
     expect(afterAttempt({ line: "We travel abroad.", transcript: "stop", silences: 5 }).then).toBe(
       "stop",
     );
+  });
+});
+
+describe("the microphone log", () => {
+  const run = (at: string): MicRun => ({
+    at,
+    device: "iPhone",
+    lines: 3,
+    sessions: 9,
+    empty: 9,
+    lastError: "service-not-allowed",
+    lastHeard: null,
+    spoke: true,
+  });
+
+  it("keeps the newest run first", () => {
+    const kept = withRun([run("2026-12-01T10:00:00Z")], run("2026-12-02T10:00:00Z"));
+    expect(kept[0].at).toBe("2026-12-02T10:00:00Z");
+    expect(kept).toHaveLength(2);
+  });
+
+  it("names the device and the error, which is the whole point of reading it", () => {
+    const text = runAsText(run("2026-12-14T09:30:00Z"));
+    expect(text).toContain("iPhone/iPad");
+    expect(text).toContain("service-not-allowed");
+    expect(text).toContain("9 aperture, 9 senza sentire nulla");
+  });
+
+  it("stays small, so a log never grows inside her data", () => {
+    let runs: MicRun[] = [];
+    for (let i = 0; i < MIC_LOG_LIMIT + 7; i++) runs = withRun(runs, run(`2026-12-${i}`));
+    expect(runs).toHaveLength(MIC_LOG_LIMIT);
   });
 });

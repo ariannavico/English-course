@@ -771,3 +771,10 @@
   font-weight: 600;
   line-height: 1.4;
 }
+
+.diagTitle {
+  margin: 0.9rem 0 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}

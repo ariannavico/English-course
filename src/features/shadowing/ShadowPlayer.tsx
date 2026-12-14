@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Icon, ProgressBar, type IconName } from "@/components/ui";
 import { AudioDiagnostics } from "./AudioDiagnostics";
+import { recordRun, snapshot } from "./micLog";
 import {
   TRANSLATOR_NAME,
   hasTranslationConsent,
@@ -105,7 +106,6 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     settled,
     startListening,
     stopListening,
-    unlockSpeech,
   } = useSpeech();
 
   const [progress, setProgress] = useState<DeckProgress>(() =>
@@ -275,6 +275,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   const closing = useRef(false);
   /** Wake-ups spent on a microphone that fell asleep inside this window. */
   const restarts = useRef(0);
+  /** Counters as they stood when this run began, so it reports its own. */
+  const runStart = useRef<{ sessions: number; empty: number } | null>(null);
   /** The microphone stopped answering: read the rest of the deck instead. */
   const [micDead, setMicDead] = useState(false);
 
@@ -297,6 +299,11 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   }, []);
 
   const stopHandsFree = useCallback(() => {
+    // Keep what the microphone did, before the counters move on.
+    if (runStart.current) {
+      recordRun(runStart.current, positionRef.current + 1);
+      runStart.current = null;
+    }
     clearTimer();
     setPhase("off");
     setSpoken("");
@@ -307,11 +314,9 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   }, [clearTimer, stopListening, stopSpeaking]);
 
   const startHandsFree = useCallback(() => {
-    // First, and before anything async: this tap is the only permission iOS
-    // Safari will give us, and the mode speaks from a timer, not from a tap.
-    unlockSpeech();
     silences.current = 0;
     setMicDead(false);
+    runStart.current = snapshot();
     setScore(null);
     setLastAttempt(null);
     setAttempting(false);
@@ -320,7 +325,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     });
     setTurn((t) => t + 1);
     setPhase("say");
-  }, [unlockSpeech]);
+  }, []);
 
   /** Say this line again from the top (a retry, or the next line). */
   const sayAgain = useCallback(() => {

@@ -1,8 +1,8 @@
-import { useState } from "react";
 import { speechService } from "@/services";
 import styles from "./shadowing.module.css";
+import { readRuns, type MicRun } from "./micLog";
 
-/** The report as plain text, ready to paste to whoever is helping. */
+/** The report as plain text. */
 function asText(): string {
   const d = speechService.diagnostics();
   return [
@@ -23,35 +23,51 @@ function asText(): string {
   ].join("\n");
 }
 
+/** One line per run: date, device, and the word that explains the failure. */
+export function runAsText(r: MicRun): string {
+  const when = new Date(r.at).toLocaleString("it-IT", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const device = /iPhone|iPad/.test(r.device)
+    ? "iPhone/iPad"
+    : /Android/.test(r.device)
+      ? "Android"
+      : "computer";
+  return [
+    `${when} · ${device} · ${r.lines} frasi`,
+    `  microfono: ${r.sessions} aperture, ${r.empty} senza sentire nulla`,
+    `  errore: ${r.lastError ?? "nessuno"}`,
+    `  sentito: ${r.lastHeard ?? "—"}`,
+    `  voce: ${r.spoke ? "ha parlato" : "muta"}`,
+  ].join("\n");
+}
+
 /**
- * What the page knows about speaking and listening, in words she can copy.
+ * What the page knows about speaking and listening.
  *
- * Shown where the engine took a line and said nothing, A silent
- * `speechSynthesis` usually raises no error at all, so rather than sending the
- * learner to a developer console, the page reports what it knows and offers to
- * copy it.
+ * A silent `speechSynthesis` usually raises no error at all, so rather than
+ * sending the learner to a developer console, the page reports what it knows.
+ * Below it, every hands-free run she has done — ON ANY DEVICE she is signed in
+ * on, since the log travels with her data. That is the point: the failures
+ * happen on a phone, and this is how they can be read anywhere else.
  */
 export function AudioDiagnostics() {
-  const [copied, setCopied] = useState(false);
   const report = asText();
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(report);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setCopied(false); // clipboard blocked: the text is on screen anyway
-    }
-  }
+  const runs = readRuns();
 
   return (
     <details className={styles.diag}>
       <summary>Dettagli tecnici</summary>
       <pre className={styles.diagText}>{report}</pre>
-      <button type="button" className={styles.diagCopy} onClick={copy}>
-        {copied ? "Copiato" : "Copia i dettagli"}
-      </button>
+      <p className={styles.diagTitle}>
+        Giri a mani libere ({runs.length})
+      </p>
+      <pre className={styles.diagText}>
+        {runs.length > 0 ? runs.map(runAsText).join("\n\n") : "nessun giro registrato"}
+      </pre>
     </details>
   );
 }

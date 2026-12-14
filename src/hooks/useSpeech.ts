@@ -108,16 +108,9 @@ export function useSpeech() {
     };
   }, []);
 
-  /**
-   * Call this straight from a tap handler, before anything async: it buys the
-   * right to speak later from a timer, which iOS Safari otherwise refuses.
-   */
-  const unlockSpeech = useCallback(() => speechService.unlock(), []);
-
   return {
     canSpeak,
     canListen,
-    unlockSpeech,
     speak,
     stopSpeaking,
     speaking,
