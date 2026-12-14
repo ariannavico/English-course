@@ -33,6 +33,7 @@
       .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
       button.second { background: #6d28d9; }
       button.third { background: #047857; }
+      button.ninth { background: #be123c; }
       button.seventh { background: #7c2d12; }
       button.eighth { background: #334155; }
       button.fifth { background: #0f766e; }
@@ -88,6 +89,7 @@
     <button id="go6" type="button" class="sixth">6 · Prova con altre lingue</button>
     <button id="go7" type="button" class="seventh">7 · Cinque ascolti, SEMPRE LO STESSO riconoscitore</button>
     <button id="go8" type="button" class="eighth">8 · Cinque ascolti, UNO NUOVO ogni volta</button>
+    <button id="go9" type="button" class="ninth">9 · UN SOLO microfono, tenuto aperto (di' hello tre volte)</button>
 
     <details>
       <summary>Dettagli</summary>
@@ -747,6 +749,111 @@
 
       document.getElementById("go7").addEventListener("click", function () { marathon(true); });
       document.getElementById("go8").addEventListener("click", function () { marathon(false); });
+
+      // Her idea, and a better one than mine: if only the first session of a
+      // page ever works, then stop having a second. Open the microphone ONCE
+      // and keep it open for the whole run, deciding ourselves where one
+      // answer ends and the next begins, instead of opening and closing it
+      // for every line. This also puts continuous listening back on trial —
+      // we switched it off this morning blaming it for what "only the first
+      // session works" explains just as well.
+      document.getElementById("go9").addEventListener("click", function () {
+        var Ctor = recogniser();
+        if (!Ctor) {
+          note("niente da provare");
+          return;
+        }
+        reset(false);
+        var SECONDS = 20;
+        var caught = [];
+        whenFree(function () {
+          var rec = new Ctor();
+          rec.lang = "en-GB";
+          rec.interimResults = true;
+          rec.continuous = true;
+          rec.maxAlternatives = 1;
+          var closing = false;
+          // A continuous session re-delivers every earlier result with each
+          // event, so answers are counted by their POSITION in the list. By
+          // text, one "hello" said once looked like three.
+          var taken = {};
+          var show = function () {
+            verdictBox.textContent = caught.length
+              ? "Ha colto " + caught.length + " risposte senza mai richiudere:  " + caught.join("  ·  ")
+              : "Il microfono è rimasto aperto ma non ha colto niente.";
+            verdictBox.className = "value " + (caught.length > 1 ? "yes" : "no");
+          };
+          rec.onstart = function () {
+            note("aperto una volta sola");
+            statusBox.textContent = "PARLA ORA — di' \u201chello\u201d, aspetta, ripeti";
+          };
+          rec.onaudiostart = function () { gotSound = true; sound.textContent = "sì"; sound.className = "value yes"; };
+          rec.onresult = function (e) {
+            var live = "";
+            for (var i = 0; i < e.results.length; i++) {
+              var r = e.results[i];
+              if (r.isFinal) {
+                var w = (r[0].transcript || "").trim();
+                // Each final result is one answer, caught without ever
+                // closing the microphone — which is the whole point.
+                if (w && !taken[i]) {
+                  taken[i] = true;
+                  caught.push(w + " (" + (Date.now() - startedAt) + "ms)");
+                  note("risposta " + caught.length);
+                  show();
+                }
+              } else {
+                live += r[0].transcript;
+              }
+            }
+            heard.textContent = caught.length ? caught.join(" · ") : "—";
+            if (live.trim()) statusBox.textContent = "Sento: " + live.trim();
+          };
+          rec.onerror = function (e) {
+            var code = (e && e.error) || "?";
+            if (code === "aborted" && closing) return;
+            note("errore " + code);
+            if (code !== "no-speech") {
+              verdictBox.textContent = "Si è fermato da solo dopo " + (Date.now() - startedAt) + "ms: " + explain(code);
+              verdictBox.className = "value no";
+            }
+          };
+          rec.onend = function () {
+            openRec = null;
+            note("chiuso dopo " + (Date.now() - startedAt) + "ms");
+            if (!closing) {
+              // Closing itself is the answer too: it means iOS will not hold
+              // one microphone open for a whole run, and we must know that.
+              statusBox.textContent = "Si è chiuso da solo.";
+              verdictBox.textContent =
+                "Si è chiuso da solo dopo " + (Date.now() - startedAt) + "ms, con " +
+                caught.length + " risposte colte:  " + (caught.join("  ·  ") || "nessuna");
+              verdictBox.className = "value no";
+              return;
+            }
+            statusBox.textContent = "Finito.";
+            show();
+          };
+          try {
+            startedAt = Date.now();
+            rec.start();
+            openRec = rec;
+            note("richiesto");
+            var left = SECONDS;
+            var tick = setInterval(function () {
+              left -= 1;
+              if (left <= 0) {
+                clearInterval(tick);
+                closing = true;
+                try { rec.stop(); } catch (err) { /* già chiuso */ }
+              }
+            }, 1000);
+          } catch (err) {
+            verdictBox.textContent = "Non è nemmeno partito.";
+            verdictBox.className = "value no";
+          }
+        });
+      });
 
       document.getElementById("go2").addEventListener("click", function () {
         reset(true);
