@@ -375,6 +375,7 @@ class AbortingRecognition {
   onresult: ((e: unknown) => void) | null = null;
   onend: (() => void) | null = null;
   onerror: ((e: { error: string }) => void) | null = null;
+  onaudiostart: (() => void) | null = null;
   stopped = false;
 
   constructor() {
@@ -493,5 +494,53 @@ describe("SpeechService — one live session, and no ghosts", () => {
     service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
     first?.failWith("not-allowed");
     expect(errors).toEqual([]);
+  });
+});
+
+describe("SpeechService — not deafening the phone on the way in", () => {
+  let synth: StuckSynth;
+
+  beforeEach(() => {
+    synth = new StuckSynth();
+    vi.stubGlobal("speechSynthesis", synth);
+    vi.stubGlobal("SpeechSynthesisUtterance", FakeUtterance);
+  });
+
+  it("does not cancel an engine that is already silent", () => {
+    const service = new SpeechService();
+    // Every listening turn stops the voice first. On a phone a cancel fired
+    // at silence moves the audio session to playback and the microphone that
+    // follows hears nothing at all.
+    service.stopSpeaking();
+    expect(synth.cancelled).toBe(0);
+  });
+
+  it("still cancels a voice that is actually speaking", () => {
+    const service = new SpeechService();
+    synth.speaking = true;
+    service.stopSpeaking();
+    expect(synth.cancelled).toBe(1);
+  });
+
+  it("stays silent across a whole round of turns with nothing to stop", () => {
+    const service = new SpeechService();
+    for (let i = 0; i < 5; i++) service.stopSpeaking();
+    expect(synth.cancelled).toBe(0);
+  });
+});
+
+describe("SpeechService — telling silence apart from a silent learner", () => {
+  beforeEach(() => {
+    AbortingRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", AbortingRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", AbortingRecognition);
+  });
+
+  it("counts a session as having sound only when sound arrived", () => {
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    expect(service.diagnostics().recognition.sessionsWithSound).toBe(0);
+    AbortingRecognition.last?.onaudiostart?.();
+    expect(service.diagnostics().recognition.sessionsWithSound).toBe(1);
   });
 });

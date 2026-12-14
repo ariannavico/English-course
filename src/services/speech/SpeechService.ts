@@ -28,6 +28,12 @@ export interface SpeechDiagnostics {
     sessions: number;
     /** Sessions that opened and closed without hearing a single word. */
     emptySessions: number;
+    /**
+     * Sessions where sound reached the microphone at all. Zero here, with
+     * sessions above zero, is a microphone that was opened on silence — a
+     * different fault from a learner who said nothing.
+     */
+    sessionsWithSound: number;
     lastError: string | null;
     lastHeard: string | null;
   };
@@ -68,6 +74,8 @@ export class SpeechService {
   private keepalive: ReturnType<typeof setInterval> | null = null;
   /** Which listening session is the live one; older ones are ignored. */
   private recSession = 0;
+  /** Sessions where sound actually reached the microphone. */
+  private recAudio = 0;
   private recCurrent: RecognitionHandle | null = null;
 
   /** A queued start, cancelled if another line is asked for first. */
@@ -366,6 +374,7 @@ export class SpeechService {
         supported: Boolean(window.SpeechRecognition ?? window.webkitSpeechRecognition),
         sessions: this.recSessions,
         emptySessions: this.recEmpty,
+        sessionsWithSound: this.recAudio,
         lastError: this.recLastError,
         lastHeard: this.recLastHeard,
       },
@@ -391,7 +400,23 @@ export class SpeechService {
     this.stopKeepalive();
     if (this.current) detach(this.current);
     this.current = null;
-    this.synth?.cancel();
+    this.cancelSpeech();
+  }
+
+  /**
+   * Cancel only when there is something to cancel.
+   *
+   * On a phone this matters more than it looks. Cancelling moves the audio
+   * session to playback, and the microphone opened next then receives
+   * silence — so a cancel fired at a silent engine, which costs nothing on a
+   * computer, is exactly what left her unheard after the first line. We stop
+   * the voice before every listening turn, so this ran every single round.
+   */
+  private cancelSpeech(): void {
+    const synth = this.synth;
+    if (!synth) return;
+    if (!synth.speaking && !synth.pending) return;
+    synth.cancel();
   }
 
   /**
@@ -436,6 +461,10 @@ export class SpeechService {
     // The fullest transcript seen so far, which is what the attempt is judged on.
     let settled = "";
 
+    rec.onaudiostart = () => {
+      if (!mine()) return;
+      this.recAudio += 1;
+    };
     rec.onresult = (e) => {
       let transcript = "";
       let isFinal = false;
