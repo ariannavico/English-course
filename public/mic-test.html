@@ -33,6 +33,8 @@
       .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
       button.second { background: #6d28d9; }
       button.third { background: #047857; }
+      button.fifth { background: #0f766e; }
+      button.sixth { background: #b45309; }
       button.fourth { background: #b45309; }
       .answer {
         margin: 1.2rem 0;
@@ -80,6 +82,8 @@
     <button id="go2" type="button" class="second">2 · Prima parla, poi ascolta</button>
     <button id="go3" type="button" class="third">3 · Quanto deve aspettare fra un ascolto e l'altro</button>
     <button id="go4" type="button" class="fourth">4 · Parla e ascolta, tre volte di fila</button>
+    <button id="go5" type="button" class="fifth">5 · La tua voce arriva davvero? (senza riconoscimento)</button>
+    <button id="go6" type="button" class="sixth">6 · Prova con altre lingue</button>
 
     <details>
       <summary>Dettagli</summary>
@@ -333,7 +337,7 @@
             ? "Tutto bene anche dopo la voce: il microfono regge."
             : "Il microfono ti sente.";
         } else if (gotSound) {
-          text = "Il suono arriva, ma non ha ricavato parole: prova a parlare più forte o più vicino.";
+          text = "Il suono arriva, ma non ha ricavato parole: ma questo non vuol dire che tu abbia parlato piano. Prova il 5, che misura la voce senza riconoscimento.";
         } else {
           text = spokeFirst
             ? "NIENTE SUONO dopo la voce: è la voce che assorda il microfono."
@@ -525,6 +529,138 @@
       // The order the trainer itself uses: the app speaks, then opens the
       // microphone. On a phone those two share one audio route, so this is
       // where a microphone that works alone can still come up empty.
+      // Her shout went into an engine that stayed open eight seconds and
+      // produced nothing — not even "voce rilevata". So the question is no
+      // longer whether it is interrupted, but whether her voice reaches the
+      // microphone at all. This measures the sound itself, with no
+      // recognition anywhere near it.
+      document.getElementById("go5").addEventListener("click", function () {
+        reset(false);
+        statusBox.textContent = "PARLA FORTE per 5 secondi";
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          verdictBox.textContent = "Questo Safari non offre la misura del suono.";
+          verdictBox.className = "value no";
+          return;
+        }
+        note("chiedo il microfono");
+        navigator.mediaDevices
+          .getUserMedia({ audio: true })
+          .then(function (stream) {
+            note("microfono dato");
+            var Ctx = window.AudioContext || window.webkitAudioContext;
+            var ctx = new Ctx();
+            // iOS hands back a suspended context until something resumes it.
+            if (ctx.resume) ctx.resume();
+            var src = ctx.createMediaStreamSource(stream);
+            var an = ctx.createAnalyser();
+            an.fftSize = 512;
+            src.connect(an);
+            var buf = new Uint8Array(an.fftSize);
+            var peak = 0;
+            var started = Date.now();
+            var timer = setInterval(function () {
+              an.getByteTimeDomainData(buf);
+              var loudest = 0;
+              for (var i = 0; i < buf.length; i++) {
+                var d = Math.abs(buf[i] - 128);
+                if (d > loudest) loudest = d;
+              }
+              var level = Math.round((loudest / 128) * 100);
+              if (level > peak) peak = level;
+              statusBox.textContent = "Volume ora: " + level + "%  (massimo " + peak + "%)";
+              if (Date.now() - started > 5000) {
+                clearInterval(timer);
+                stream.getTracks().forEach(function (tr) { tr.stop(); });
+                if (ctx.close) ctx.close();
+                note("misura finita, massimo " + peak + "%");
+                if (peak > 15) {
+                  verdictBox.textContent =
+                    "La tua voce ARRIVA al microfono (massimo " + peak + "%). " +
+                    "Quindi il guasto è nel riconoscimento, non nel microfono.";
+                  verdictBox.className = "value yes";
+                } else {
+                  verdictBox.textContent =
+                    "Il microfono è aperto ma non riceve quasi nulla (massimo " + peak + "%). " +
+                    "Qualcos'altro sul telefono si è preso l'audio.";
+                  verdictBox.className = "value no";
+                }
+              }
+            }, 100);
+          })
+          .catch(function (e) {
+            note("microfono negato");
+            verdictBox.textContent = "Il microfono è stato negato: " + (e && e.name ? e.name : "errore");
+            verdictBox.className = "value no";
+          });
+      });
+
+      // Safari leans on Apple's own dictation, which is per-language. If the
+      // English pack is not really there, recognition can sit open and silent
+      // exactly as hers did, while her own language works at once.
+      document.getElementById("go6").addEventListener("click", function () {
+        var Ctor = recogniser();
+        if (!Ctor) {
+          note("niente da provare");
+          return;
+        }
+        reset(false);
+        var LANGS = ["en-GB", "en-US", "it-IT"];
+        var found = [];
+        var n = 0;
+        var go = function () {
+          if (n >= LANGS.length) {
+            statusBox.textContent = "Finito.";
+            var won = found.filter(function (r) { return r.indexOf(": —") === -1; });
+            verdictBox.textContent = won.length
+              ? "Ha capito qualcosa in: " + won.join(" · ")
+              : "Nessuna lingua ha prodotto parole: " + found.join(" · ");
+            verdictBox.className = "value " + (won.length ? "yes" : "no");
+            return;
+          }
+          var lang = LANGS[n];
+          statusBox.textContent = "PARLA ORA in " + lang;
+          whenFree(function () {
+            var rec = new Ctor();
+            var words = "";
+            var closed = false;
+            rec.lang = lang;
+            rec.interimResults = true;
+            rec.maxAlternatives = 1;
+            rec.onresult = function (e) {
+              var s = "";
+              for (var i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
+              words = s.trim();
+              if (words) statusBox.textContent = lang + " sente: " + words;
+            };
+            rec.onerror = function (e) {
+              if (!closed) note(lang + " errore " + ((e && e.error) || "?"));
+            };
+            rec.onend = function () {
+              openRec = null;
+              found.push(lang + ": " + (words || "—"));
+              note(lang + " → " + (words || "niente"));
+              n += 1;
+              setTimeout(go, 800);
+            };
+            try {
+              startedAt = Date.now();
+              rec.start();
+              openRec = rec;
+              note(lang + " partito");
+              setTimeout(function () {
+                closed = true;
+                try { rec.stop(); } catch (err) { /* già chiuso */ }
+              }, 5000);
+            } catch (err) {
+              found.push(lang + ": non parte");
+              n += 1;
+              setTimeout(go, 400);
+            }
+          });
+        };
+        go();
+      });
+
       document.getElementById("go2").addEventListener("click", function () {
         reset(true);
         if (!window.speechSynthesis) {
