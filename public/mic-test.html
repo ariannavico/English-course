@@ -33,6 +33,7 @@
       .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
       button.second { background: #6d28d9; }
       button.third { background: #047857; }
+      button.fourth { background: #b45309; }
       .answer {
         margin: 1.2rem 0;
         padding: 1rem;
@@ -69,6 +70,7 @@
     <button id="go" type="button">1 · Ascolta e basta</button>
     <button id="go2" type="button" class="second">2 · Prima parla, poi ascolta</button>
     <button id="go3" type="button" class="third">3 · Quanto deve aspettare fra un ascolto e l'altro</button>
+    <button id="go4" type="button" class="fourth">4 · Parla e ascolta, tre volte di fila</button>
 
     <div class="answer">
       <div class="label">Verdetto</div>
@@ -292,6 +294,88 @@
         }
 
         attempt();
+      });
+
+      /**
+       * The trainer's own cycle, three times over, with a longer pause after
+       * the voice each round. Her runs said listening again is fine (four in a
+       * row passed) but SPEAKING first breaks the round after it — and the
+       * pause that matters, the one after the voice stops, is the one nobody
+       * has measured yet. No cancel() here: one variable at a time.
+       */
+      var AFTER_VOICE = [400, 1500, 3000];
+
+      document.getElementById("go4").addEventListener("click", function () {
+        reset(true);
+        if (!Ctor || !window.speechSynthesis) {
+          note("qui non si può provare");
+          return;
+        }
+        var results = [];
+        var round = 0;
+
+        function show() {
+          verdictBox.textContent = results.join("  ·  ");
+          var good = results.join(" ").indexOf("interrotto") === -1;
+          verdictBox.className = "value " + (good ? "yes" : "no");
+        }
+
+        function cycle() {
+          var gap = AFTER_VOICE[round];
+          var label = round + 1 + "º (dopo " + gap + "ms)";
+          var u = new SpeechSynthesisUtterance("Hello hello");
+          u.lang = "en-GB";
+          var went = false;
+          var afterVoice = function () {
+            if (went) return;
+            went = true;
+            setTimeout(function () { listenOnce(label, gap); }, gap);
+          };
+          u.onend = afterVoice;
+          setTimeout(afterVoice, 5000);
+          note("parlo " + label);
+          window.speechSynthesis.speak(u);
+        }
+
+        function listenOnce(label, gap) {
+          var rec = new Ctor();
+          rec.lang = "en-GB";
+          rec.interimResults = true;
+          var killed = false;
+          var sound = false;
+          var closed = false;
+          var refused = null;
+
+          rec.onaudiostart = function () { sound = true; };
+          rec.onerror = function (e) {
+            var code = (e && e.error) || "sconosciuto";
+            if (code !== "aborted") refused = code;
+            else if (!closed) killed = true;
+          };
+          rec.onend = function () {
+            results.push(
+              label + ": " + (refused ? "rifiutato (" + refused + ")" : killed ? "interrotto" : sound ? "ok" : "nessun suono")
+            );
+            show();
+            round += 1;
+            if (round < AFTER_VOICE.length) setTimeout(cycle, 800);
+            else note("misura finita");
+          };
+
+          try {
+            rec.start();
+          } catch (err) {
+            results.push(label + ": rifiutato subito");
+            show();
+            return;
+          }
+          setTimeout(function () {
+            closed = true;
+            try { rec.stop(); } catch (e) { /* already gone */ }
+          }, 2500);
+        }
+
+        cycle();
       });
 
       // The order the trainer itself uses: the app speaks, then opens the
