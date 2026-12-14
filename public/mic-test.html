@@ -16,8 +16,8 @@
       button {
         display: block;
         width: 100%;
-        padding: 1.1rem;
-        margin: 1rem 0;
+        padding: 0.9rem;
+        margin: 0.6rem 0;
         font: inherit;
         font-weight: 600;
         color: #fff;
@@ -57,9 +57,8 @@
   <body>
     <h1>Prova del microfono</h1>
     <p>
-      Tocca <strong>1</strong> e di' “hello hello”. Poi tocca <strong>2</strong>: lì la pagina
-      prima parla e poi ascolta, come fa l'allenamento. Se 1 ti sente e 2 no, il colpevole è
-      la voce che tiene occupato l'audio.
+      Di' “hello hello” quando compare <strong>PARLA ORA</strong>: qui sopra compare quello che
+      la pagina sente. Il <strong>4</strong> ripete il giro tre volte, come l'allenamento.
     </p>
 
     <div class="row">
@@ -67,20 +66,20 @@
       <div class="value" id="support">—</div>
     </div>
 
-    <button id="go" type="button">1 · Ascolta e basta</button>
-    <button id="go2" type="button" class="second">2 · Prima parla, poi ascolta</button>
-    <button id="go3" type="button" class="third">3 · Quanto deve aspettare fra un ascolto e l'altro</button>
-    <button id="go4" type="button" class="fourth">4 · Parla e ascolta, tre volte di fila</button>
-
     <div class="answer">
       <div class="value big" id="status">—</div>
       <div class="label">Verdetto</div>
-      <div class="value big" id="verdict">tocca un pulsante qui sopra</div>
+      <div class="value big" id="verdict">tocca un pulsante qui sotto</div>
       <div class="pair">
         <span>Suono al microfono: <strong id="sound">—</strong></span>
         <span>Parole sentite: <strong id="heard">—</strong></span>
       </div>
     </div>
+
+    <button id="go" type="button">1 · Ascolta e basta</button>
+    <button id="go2" type="button" class="second">2 · Prima parla, poi ascolta</button>
+    <button id="go3" type="button" class="third">3 · Quanto deve aspettare fra un ascolto e l'altro</button>
+    <button id="go4" type="button" class="fourth">4 · Parla e ascolta, tre volte di fila</button>
 
     <details>
       <summary>Dettagli</summary>
@@ -178,7 +177,9 @@
         };
         rec.onend = function () {
           note("finito");
-          if (!gotWords) statusBox.textContent = "Non ha capito niente.";
+          // The verdict below already says what happened; the status must not
+          // contradict it by blaming her silence for a refused microphone.
+          if (!gotWords) statusBox.textContent = failedWith ? "Microfono bloccato." : "Non ha capito niente.";
           verdict();
         };
         try {
@@ -211,6 +212,33 @@
         statusBox.textContent = "—";
       }
 
+      /**
+       * A code is a thing to relay to someone else and wait. A sentence that
+       * names the switch to flip is something she can act on at once, which
+       * is the whole point of this page being on her phone and not on mine.
+       */
+      function explain(code) {
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          return (
+            "Microfono bloccato per questo sito. Tocca “aA” nella barra → Impostazioni sito web → " +
+            "Microfono → Consenti. (" + code + ")"
+          );
+        }
+        if (code === "audio-capture") {
+          return "Nessun microfono disponibile: forse lo sta usando un'altra app. (" + code + ")";
+        }
+        if (code === "no-speech") {
+          return "Il microfono era aperto ma non ha sentito parlare: riprova più vicino. (" + code + ")";
+        }
+        if (code === "network") {
+          return "Serve la rete per il riconoscimento, e qui è mancata. (" + code + ")";
+        }
+        if (code === "aborted") {
+          return "L'ascolto è stato interrotto prima di capire qualcosa. (" + code + ")";
+        }
+        return "Il browser ha rifiutato il microfono: " + code;
+      }
+
       // Said plainly, because the whole point is that she can read the answer
       // off the screen without anyone interpreting it for her.
       function verdict() {
@@ -218,7 +246,7 @@
         // A refusal explains itself, and saying "no sound" over the top of it
         // would send her looking for a fault that isn't there.
         if (!gotWords && failedWith) {
-          verdictBox.textContent = "Il browser ha rifiutato il microfono: " + failedWith;
+          verdictBox.textContent = explain(failedWith);
           verdictBox.className = "value no";
           return;
         }
@@ -386,6 +414,12 @@
           rec.onend = function () {
             results.push(label + ": " + (words ? "«" + words + "»" : refused ? refused : sound ? "— (suono sì)" : "— (niente suono)"));
             show();
+            if (refused && !words) {
+              verdictBox.textContent = explain(refused);
+              verdictBox.className = "value no";
+              say("Fermato: guarda il verdetto.");
+              return;
+            }
             round += 1;
             if (round < ROUNDS) setTimeout(cycle, 900);
             else say("Finito. Guarda il verdetto.");
