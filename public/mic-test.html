@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prova microfono</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 1.2rem;
+        font: 17px/1.5 -apple-system, system-ui, sans-serif;
+        color: #111;
+        background: #fff;
+      }
+      h1 { font-size: 1.25rem; margin: 0 0 1rem; }
+      button {
+        display: block;
+        width: 100%;
+        padding: 1.1rem;
+        margin: 1rem 0;
+        font: inherit;
+        font-weight: 600;
+        color: #fff;
+        background: #1d4ed8;
+        border: none;
+        border-radius: 12px;
+      }
+      .row { padding: 0.7rem 0; border-top: 1px solid #e5e7eb; }
+      .label { font-size: 0.85rem; color: #666; }
+      .value { font-size: 1.1rem; font-weight: 700; word-break: break-word; }
+      .yes { color: #15803d; }
+      .no { color: #b91c1c; }
+      .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
+    </style>
+  </head>
+  <body>
+    <h1>Prova del microfono</h1>
+    <p>Tocca il pulsante e di' <strong>“hello hello”</strong>. Questa pagina non fa altro.</p>
+
+    <div class="row">
+      <div class="label">Safari offre il riconoscimento vocale</div>
+      <div class="value" id="support">—</div>
+    </div>
+
+    <button id="go" type="button">Prova ad ascoltare</button>
+
+    <div class="row">
+      <div class="label">Che cosa è successo</div>
+      <div class="value" id="events">non ancora provato</div>
+    </div>
+
+    <div class="row">
+      <div class="label">Codice d'errore</div>
+      <div class="value" id="error">—</div>
+    </div>
+
+    <div class="row">
+      <div class="label">Parole sentite</div>
+      <div class="value" id="heard">—</div>
+    </div>
+
+    <div class="row">
+      <div class="label">Dispositivo</div>
+      <div class="ua" id="ua"></div>
+    </div>
+
+    <script>
+      // Deliberately plain: no framework, no build, nothing of the app's own.
+      // If this page cannot listen either, the cause is the phone, not the app.
+      var Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+      var support = document.getElementById("support");
+      support.textContent = Ctor ? "sì" : "no";
+      support.className = "value " + (Ctor ? "yes" : "no");
+      document.getElementById("ua").textContent = navigator.userAgent;
+
+      var events = document.getElementById("events");
+      var errorBox = document.getElementById("error");
+      var heard = document.getElementById("heard");
+      var log = [];
+      function note(what) {
+        log.push(what);
+        events.textContent = log.join(" → ");
+      }
+
+      document.getElementById("go").addEventListener("click", function () {
+        log = [];
+        errorBox.textContent = "—";
+        heard.textContent = "—";
+        if (!Ctor) {
+          note("niente da provare: Safari non offre la funzione");
+          return;
+        }
+        // Started straight from the tap, which is the friendliest case there is:
+        // if even this fails, nothing the app does would have worked either.
+        var rec = new Ctor();
+        rec.lang = "en-GB";
+        rec.interimResults = true;
+        rec.onstart = function () { note("partito"); };
+        rec.onaudiostart = function () { note("microfono aperto"); };
+        rec.onspeechstart = function () { note("voce rilevata"); };
+        rec.onresult = function (e) {
+          var t = "";
+          for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+          heard.textContent = t || "—";
+          note("risultato");
+        };
+        rec.onerror = function (e) {
+          errorBox.textContent = (e && e.error) || "sconosciuto";
+          errorBox.className = "value no";
+          note("errore");
+        };
+        rec.onend = function () { note("finito"); };
+        try {
+          rec.start();
+          note("richiesto");
+        } catch (err) {
+          errorBox.textContent = String((err && err.message) || err);
+          note("rifiutato subito");
+        }
+      });
+    </script>
+  </body>
+</html>
