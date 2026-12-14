@@ -32,6 +32,25 @@
       .no { color: #b91c1c; }
       .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
       button.second { background: #6d28d9; }
+      button.third { background: #047857; }
+      .answer {
+        margin: 1.2rem 0;
+        padding: 1rem;
+        border: 2px solid #1d4ed8;
+        border-radius: 12px;
+        background: #f5f8ff;
+      }
+      .answer .big { font-size: 1.15rem; line-height: 1.35; }
+      .pair {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1.2rem;
+        margin-top: 0.7rem;
+        font-size: 0.9rem;
+        color: #444;
+      }
+      details { margin-top: 1.4rem; }
+      summary { font-size: 0.9rem; color: #666; padding: 0.4rem 0; }
     </style>
   </head>
   <body>
@@ -49,7 +68,19 @@
 
     <button id="go" type="button">1 · Ascolta e basta</button>
     <button id="go2" type="button" class="second">2 · Prima parla, poi ascolta</button>
+    <button id="go3" type="button" class="third">3 · Quanto deve aspettare fra un ascolto e l'altro</button>
 
+    <div class="answer">
+      <div class="label">Verdetto</div>
+      <div class="value big" id="verdict">tocca un pulsante qui sopra</div>
+      <div class="pair">
+        <span>Suono al microfono: <strong id="sound">—</strong></span>
+        <span>Parole sentite: <strong id="heard">—</strong></span>
+      </div>
+    </div>
+
+    <details>
+      <summary>Dettagli</summary>
     <div class="row">
       <div class="label">Che cosa è successo</div>
       <div class="value" id="events">non ancora provato</div>
@@ -60,25 +91,17 @@
       <div class="value" id="error">—</div>
     </div>
 
-    <div class="row">
-      <div class="label">Arriva suono al microfono</div>
-      <div class="value" id="sound">—</div>
-    </div>
 
-    <div class="row">
-      <div class="label">Parole sentite</div>
-      <div class="value" id="heard">—</div>
-    </div>
 
-    <div class="row">
-      <div class="label">Verdetto</div>
-      <div class="value" id="verdict">—</div>
-    </div>
 
-    <div class="row">
-      <div class="label">Dispositivo</div>
-      <div class="ua" id="ua"></div>
-    </div>
+
+
+
+      <div class="row">
+        <div class="label">Dispositivo</div>
+        <div class="ua" id="ua"></div>
+      </div>
+    </details>
 
     <script>
       // Deliberately plain: no framework, no build, nothing of the app's own.
@@ -194,6 +217,81 @@
       document.getElementById("go").addEventListener("click", function () {
         reset(false);
         listen();
+      });
+
+      /**
+       * Three listens in a row with a longer gap each time, to find the pause
+       * this phone actually needs before it will open the microphone again.
+       * The first one is the control: it is the one that always works. Nobody
+       * has to say anything — a session that opens and is not killed within
+       * its two seconds has passed.
+       */
+      var GAPS = [400, 1500, 4000];
+      var LISTEN_MS = 2000;
+
+      document.getElementById("go3").addEventListener("click", function () {
+        reset(false);
+        if (!Ctor) {
+          note("niente da provare: Safari non offre la funzione");
+          return;
+        }
+        var results = [];
+        var round = 0;
+
+        function show() {
+          verdictBox.textContent = results.join("  ·  ");
+          verdictBox.className = "value " + (results[results.length - 1].indexOf("ok") > -1 ? "yes" : "no");
+        }
+
+        function attempt() {
+          var rec = new Ctor();
+          rec.lang = "en-GB";
+          rec.interimResults = true;
+          var killed = false;
+          var sound = false;
+          var closed = false;
+          var label = round === 0 ? "1º" : round + 1 + "º dopo " + GAPS[round - 1] + "ms";
+          var refused = null;
+
+          rec.onaudiostart = function () { sound = true; };
+          rec.onerror = function (e) {
+            var code = (e && e.error) || "sconosciuto";
+            // A refusal is not what we are measuring here, and calling it an
+            // interruption would put a number on the wrong thing.
+            if (code !== "aborted") refused = code;
+            else if (!closed) killed = true;
+            failedWith = code;
+          };
+          rec.onend = function () {
+            results.push(
+              label +
+                ": " +
+                (refused ? "rifiutato (" + refused + ")" : killed ? "interrotto" : sound ? "ok" : "nessun suono")
+            );
+            show();
+            round += 1;
+            if (round <= GAPS.length) {
+              setTimeout(attempt, GAPS[round - 1]);
+            } else {
+              note("misura finita");
+            }
+          };
+
+          try {
+            rec.start();
+            note("ascolto " + label);
+          } catch (err) {
+            results.push(label + ": rifiutato subito");
+            show();
+            return;
+          }
+          setTimeout(function () {
+            closed = true;
+            try { rec.stop(); } catch (e) { /* already gone */ }
+          }, LISTEN_MS);
+        }
+
+        attempt();
       });
 
       // The order the trainer itself uses: the app speaks, then opens the
