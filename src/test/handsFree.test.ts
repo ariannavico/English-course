@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  afterRecognitionClosed,
+  MAX_RESTARTS,
   DEAF_AFTER,
   PASS_MARK,
   SPOKEN,
@@ -134,3 +136,48 @@ describe("hands-free · frasi corte che restano separate", () => {
     expect(segment("One.\nTwo.\nThree.")).toEqual(["One.", "Two.", "Three."]);
   });
 })
+
+describe("afterRecognitionClosed", () => {
+  it("waits when the microphone closed itself on silence", () => {
+    // THE BUG she reported as "a volte non mi sente": Chrome ends a session
+    // after a few seconds of quiet, long before her window is up. Judging
+    // there answered "I didn't hear you" at someone who had not spoken yet.
+    expect(
+      afterRecognitionClosed({ transcript: "", weAskedItToStop: false, restarts: 0 }),
+    ).toBe("listen-again");
+  });
+
+  it("judges what it actually heard", () => {
+    expect(
+      afterRecognitionClosed({
+        transcript: "we travel abroad every summer",
+        weAskedItToStop: false,
+        restarts: 0,
+      }),
+    ).toBe("judge");
+  });
+
+  it("judges once her window is genuinely up", () => {
+    // The window is the authority on when an attempt ends, so a close we asked
+    // for is an answer even when it is empty.
+    expect(
+      afterRecognitionClosed({ transcript: "", weAskedItToStop: true, restarts: 0 }),
+    ).toBe("judge");
+  });
+
+  it("stops waking a microphone that never comes back", () => {
+    expect(
+      afterRecognitionClosed({
+        transcript: "",
+        weAskedItToStop: false,
+        restarts: MAX_RESTARTS,
+      }),
+    ).toBe("judge");
+  });
+
+  it("treats a transcript of pure whitespace as nothing heard", () => {
+    expect(
+      afterRecognitionClosed({ transcript: "   ", weAskedItToStop: false, restarts: 0 }),
+    ).toBe("listen-again");
+  });
+});

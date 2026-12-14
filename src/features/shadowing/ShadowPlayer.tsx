@@ -16,6 +16,7 @@ import {
   SPOKEN,
   afterAttempt,
   keepAwake,
+  afterRecognitionClosed,
   listeningWindowMs,
 } from "./handsFree";
 import { scoreAttempt, type LineScore } from "./score";
@@ -269,6 +270,10 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   // rather than for the microphone to go quiet.
   const settledAtStart = useRef(0);
   const backstop = useRef<number | null>(null);
+  /** True once the window is up and we have closed the microphone ourselves. */
+  const closing = useRef(false);
+  /** Wake-ups spent on a microphone that fell asleep inside this window. */
+  const restarts = useRef(0);
 
   // The loop reads these rather than closing over them, so a step that starts
   // now still acts on where we are when it finishes.
@@ -353,6 +358,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   useEffect(() => {
     if (phase !== "listen") return;
     settledAtStart.current = settledRef.current;
+    closing.current = false;
+    restarts.current = 0;
     // Never record the app's own voice.
     stopSpeaking();
     if (!canListen) {
@@ -363,6 +370,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     }
     startListening();
     timer.current = window.setTimeout(() => {
+      closing.current = true;
       stopListening();
       // If recognition never reports back at all, judge anyway rather than
       // leaving her talking into a loop that has quietly stalled.
@@ -379,11 +387,24 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   useEffect(() => {
     if (phase !== "listen" || !canListen) return;
     if (settled === settledAtStart.current) return; // nothing reported yet
+    // A microphone that closed itself on silence has not answered anything.
+    if (
+      afterRecognitionClosed({
+        transcript: heardRef.current,
+        weAskedItToStop: closing.current,
+        restarts: restarts.current,
+      }) === "listen-again"
+    ) {
+      restarts.current += 1;
+      settledAtStart.current = settled; // this report is spent
+      startListening();
+      return;
+    }
     clearTimer();
     if (backstop.current != null) window.clearTimeout(backstop.current);
     backstop.current = null;
     setPhase("judge");
-  }, [phase, settled, canListen, clearTimer]);
+  }, [phase, settled, canListen, clearTimer, startListening]);
 
   /** Say how it went, then either stay on this line or move on. */
   useEffect(() => {

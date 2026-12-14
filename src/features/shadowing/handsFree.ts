@@ -80,6 +80,35 @@ export function listeningWindowMs(line: string): number {
   return Math.max(4000, Math.round(words * 500 + 3000));
 }
 
+/** How many times a sleeping microphone is woken inside one listening window. */
+export const MAX_RESTARTS = 3;
+
+/**
+ * Recognition has closed. Is that her answer, or did the microphone give up?
+ *
+ * Chrome ends a recognition session on its own after a few seconds of quiet,
+ * well before the window she was given runs out. Treating that as an answer
+ * told her "I didn't hear you" while she was still drawing breath — and it did
+ * so only SOMETIMES, because it depended on how quickly she started speaking.
+ *
+ * So the window decides when an attempt is over, not the browser's patience.
+ * An empty close that we did not ask for means listen again. Bounded, because
+ * a microphone that is genuinely dead must not be woken forever.
+ */
+export function afterRecognitionClosed(input: {
+  /** What recognition settled on when it closed. */
+  transcript: string;
+  /** True when the window ran out and we closed it deliberately. */
+  weAskedItToStop: boolean;
+  /** Restarts already spent inside this window. */
+  restarts: number;
+}): "judge" | "listen-again" {
+  if (input.transcript.trim()) return "judge";
+  if (input.weAskedItToStop) return "judge";
+  if (input.restarts >= MAX_RESTARTS) return "judge";
+  return "listen-again";
+}
+
 export interface AttemptInput {
   /** The line she was asked to say. */
   line: string;
