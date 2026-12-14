@@ -360,3 +360,138 @@ describe("SpeechService — judging what was actually said", () => {
     expect(settled).toBe("");
   });
 });
+
+/**
+ * An engine that behaves the way an iPhone does: a `stop()` we asked for comes
+ * back as `error: aborted` before the session ends. The browser is not
+ * complaining — it is describing what we just did to it.
+ */
+class AbortingRecognition {
+  static last: AbortingRecognition | null = null;
+  lang = "";
+  interimResults = false;
+  continuous = false;
+  maxAlternatives = 1;
+  onresult: ((e: unknown) => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror: ((e: { error: string }) => void) | null = null;
+  stopped = false;
+
+  constructor() {
+    AbortingRecognition.last = this;
+  }
+  start() {}
+  stop() {
+    this.stopped = true;
+    this.onerror?.({ error: "aborted" });
+    this.onend?.();
+  }
+  /** A failure that genuinely comes from outside, with nobody having stopped it. */
+  failWith(code: string) {
+    this.onerror?.({ error: code });
+    this.onend?.();
+  }
+}
+
+describe("SpeechService — not blaming the learner for our own stop", () => {
+  beforeEach(() => {
+    AbortingRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", AbortingRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", AbortingRecognition);
+  });
+
+  it("stays quiet when the abort is the one we asked for", () => {
+    const service = new SpeechService();
+    const errors: string[] = [];
+    const handle = service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
+    // The listening window closes and we stop it ourselves, as every round does.
+    handle?.stop();
+    expect(errors).toEqual([]);
+  });
+
+  it("still ends the session, so the attempt is scored", () => {
+    const service = new SpeechService();
+    let settled: string | null = null;
+    let ended = false;
+    const handle = service.listen({
+      onResult: () => {},
+      onSettled: (t) => (settled = t),
+      onEnd: () => (ended = true),
+    });
+    handle?.stop();
+    expect(settled).toBe("");
+    expect(ended).toBe(true);
+  });
+
+  it("reports an abort nobody asked for, which is a real failure", () => {
+    const service = new SpeechService();
+    const errors: string[] = [];
+    service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
+    AbortingRecognition.last?.failWith("aborted");
+    expect(errors).toEqual(["aborted"]);
+  });
+
+  it("never hides a different failure, stopped or not", () => {
+    const service = new SpeechService();
+    const errors: string[] = [];
+    service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
+    AbortingRecognition.last?.failWith("not-allowed");
+    expect(errors).toEqual(["not-allowed"]);
+  });
+
+  it("keeps the code for the diagnostics even when it says nothing to her", () => {
+    const service = new SpeechService();
+    const handle = service.listen({ onResult: () => {} });
+    handle?.stop();
+    expect(service.diagnostics().recognition.lastError).toBe("aborted");
+  });
+});
+
+describe("SpeechService — one live session, and no ghosts", () => {
+  beforeEach(() => {
+    AbortingRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", AbortingRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", AbortingRecognition);
+  });
+
+  it("closes the session already open instead of leaving the microphone held", () => {
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = AbortingRecognition.last;
+    service.listen({ onResult: () => {} });
+    expect(first?.stopped).toBe(true);
+  });
+
+  it("ignores a dead session's events, which used to tear down the live one", () => {
+    const service = new SpeechService();
+    const heard: string[] = [];
+    service.listen({ onResult: () => {}, onEnd: () => heard.push("first ended") });
+    const first = AbortingRecognition.last;
+    service.listen({ onResult: () => {}, onEnd: () => heard.push("second ended") });
+    // The superseded session dies late, as an aborted one on an iPhone does.
+    first?.failWith("aborted");
+    expect(heard).toEqual([]);
+  });
+
+  it("leaves the newest session working after the old one dies", () => {
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = AbortingRecognition.last;
+    let ended = false;
+    const handle = service.listen({ onResult: () => {}, onEnd: () => (ended = true) });
+    first?.failWith("aborted");
+    // This is the round after the microphone lapsed: it must still be heard.
+    handle?.stop();
+    expect(ended).toBe(true);
+  });
+
+  it("never reports a dead session's failure as the learner's problem", () => {
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = AbortingRecognition.last;
+    const errors: string[] = [];
+    service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
+    first?.failWith("not-allowed");
+    expect(errors).toEqual([]);
+  });
+});

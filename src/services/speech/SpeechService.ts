@@ -66,6 +66,9 @@ export class SpeechService {
 
   /** Keeps Chrome from parking the engine in the middle of a long sentence. */
   private keepalive: ReturnType<typeof setInterval> | null = null;
+  /** Which listening session is the live one; older ones are ignored. */
+  private recSession = 0;
+  private recCurrent: RecognitionHandle | null = null;
 
   /** A queued start, cancelled if another line is asked for first. */
   private pendingStart: ReturnType<typeof setTimeout> | null = null;
@@ -410,9 +413,21 @@ export class SpeechService {
     const Ctor = window.SpeechRecognition ?? window.webkitSpeechRecognition;
     if (!Ctor) return null;
 
+    // A session opened over a live one makes the browser abort the first — and
+    // the dying session's events then tear down the session that replaced it,
+    // which is how one microphone that lapsed stopped her being heard for the
+    // rest of the run. Each session is numbered, and only the newest is
+    // listened to; the one before it is closed deliberately, so its abort is
+    // ours and stays quiet.
+    const mySession = ++this.recSession;
+    const mine = () => this.recSession === mySession;
+    this.stopCurrentRecognition();
+
     const rec = new Ctor();
     this.recSessions += 1;
     let heardSomething = false;
+    // Set when the stop came from us, so the abort it causes stays quiet.
+    let weStopped = false;
     rec.lang = "en-GB";
     rec.interimResults = true;
     rec.continuous = true;
@@ -429,6 +444,7 @@ export class SpeechService {
         transcript += r[0].transcript;
         if (r.isFinal) isFinal = true;
       }
+      if (!mine()) return;
       settled = transcript.trim();
       if (settled) {
         heardSomething = true;
@@ -440,11 +456,21 @@ export class SpeechService {
     // same, which is how a microphone blocked by the browser and a learner who
     // said nothing became the same event.
     rec.onerror = (e) => {
-      this.recLastError = e?.error ?? "unknown";
-      handlers.onError?.(this.recLastError);
+      const code = e?.error ?? "unknown";
+      this.recLastError = code;
+      // An abort we asked for is not a fault. iOS reports our own stop() as
+      // "aborted", and passing that on told the learner her microphone had
+      // broken at the exact moment it had finished doing its job. The code is
+      // still recorded, so a real abort is not lost — it just isn't blamed on
+      // her when we are the ones who caused it.
+      if (!mine()) return;
+      if (code === "aborted" && weStopped) return;
+      handlers.onError?.(code);
     };
     rec.onend = () => {
       if (!heardSomething) this.recEmpty += 1;
+      if (!mine()) return;
+      this.recCurrent = null;
       handlers.onSettled?.(settled);
       handlers.onEnd?.();
     };
@@ -454,7 +480,21 @@ export class SpeechService {
     } catch {
       return null;
     }
-    return { stop: () => rec.stop() };
+    const handle: RecognitionHandle = {
+      stop: () => {
+        weStopped = true;
+        rec.stop();
+      },
+    };
+    this.recCurrent = handle;
+    return handle;
+  }
+
+  /** Close the session that is open, if any, without blaming it on anyone. */
+  private stopCurrentRecognition(): void {
+    const previous = this.recCurrent;
+    this.recCurrent = null;
+    previous?.stop();
   }
 }
 
