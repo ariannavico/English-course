@@ -61,8 +61,18 @@
     </div>
 
     <div class="row">
+      <div class="label">Arriva suono al microfono</div>
+      <div class="value" id="sound">—</div>
+    </div>
+
+    <div class="row">
       <div class="label">Parole sentite</div>
       <div class="value" id="heard">—</div>
+    </div>
+
+    <div class="row">
+      <div class="label">Verdetto</div>
+      <div class="value" id="verdict">—</div>
     </div>
 
     <div class="row">
@@ -82,6 +92,12 @@
       var events = document.getElementById("events");
       var errorBox = document.getElementById("error");
       var heard = document.getElementById("heard");
+      var soundBox = document.getElementById("sound");
+      var verdictBox = document.getElementById("verdict");
+      var gotSound = false;
+      var failedWith = null;
+      var gotWords = false;
+      var spokeFirst = false;
       var log = [];
       function note(what) {
         log.push(what);
@@ -99,20 +115,32 @@
         rec.lang = "en-GB";
         rec.interimResults = true;
         rec.onstart = function () { note("partito"); };
-        rec.onaudiostart = function () { note("microfono aperto"); };
+        rec.onaudiostart = function () {
+          // The difference that matters: a microphone opened onto a dead audio
+          // route never reports this, however long she talks.
+          gotSound = true;
+          soundBox.textContent = "sì";
+          soundBox.className = "value yes";
+          note("microfono aperto");
+        };
         rec.onspeechstart = function () { note("voce rilevata"); };
         rec.onresult = function (e) {
           var t = "";
           for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+          if (t) gotWords = true;
           heard.textContent = t || "—";
           note("risultato");
         };
         rec.onerror = function (e) {
-          errorBox.textContent = (e && e.error) || "sconosciuto";
+          failedWith = (e && e.error) || "sconosciuto";
+          errorBox.textContent = failedWith;
           errorBox.className = "value no";
           note("errore");
         };
-        rec.onend = function () { note("finito"); };
+        rec.onend = function () {
+          note("finito");
+          verdict();
+        };
         try {
           rec.start();
           note("richiesto");
@@ -122,15 +150,49 @@
         }
       }
 
-      function reset() {
+      function reset(spoken) {
         log = [];
+        gotSound = false;
+        gotWords = false;
+        failedWith = null;
+        spokeFirst = spoken;
         errorBox.textContent = "—";
         errorBox.className = "value";
         heard.textContent = "—";
+        soundBox.textContent = "—";
+        soundBox.className = "value";
+        verdictBox.textContent = "—";
+        verdictBox.className = "value";
+      }
+
+      // Said plainly, because the whole point is that she can read the answer
+      // off the screen without anyone interpreting it for her.
+      function verdict() {
+        var text;
+        // A refusal explains itself, and saying "no sound" over the top of it
+        // would send her looking for a fault that isn't there.
+        if (!gotWords && failedWith) {
+          verdictBox.textContent = "Il browser ha rifiutato il microfono: " + failedWith;
+          verdictBox.className = "value no";
+          return;
+        }
+        if (gotWords) {
+          text = spokeFirst
+            ? "Tutto bene anche dopo la voce: il microfono regge."
+            : "Il microfono ti sente.";
+        } else if (gotSound) {
+          text = "Il suono arriva, ma non ha ricavato parole: prova a parlare più forte o più vicino.";
+        } else {
+          text = spokeFirst
+            ? "NIENTE SUONO dopo la voce: è la voce che assorda il microfono."
+            : "NIENTE SUONO: il microfono si apre sul vuoto anche senza voce.";
+        }
+        verdictBox.textContent = text;
+        verdictBox.className = "value " + (gotWords ? "yes" : "no");
       }
 
       document.getElementById("go").addEventListener("click", function () {
-        reset();
+        reset(false);
         listen();
       });
 
@@ -138,7 +200,7 @@
       // microphone. On a phone those two share one audio route, so this is
       // where a microphone that works alone can still come up empty.
       document.getElementById("go2").addEventListener("click", function () {
-        reset();
+        reset(true);
         if (!window.speechSynthesis) {
           note("questo browser non parla");
           listen();
