@@ -31,18 +31,24 @@
       .yes { color: #15803d; }
       .no { color: #b91c1c; }
       .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
+      button.second { background: #6d28d9; }
     </style>
   </head>
   <body>
     <h1>Prova del microfono</h1>
-    <p>Tocca il pulsante e di' <strong>“hello hello”</strong>. Questa pagina non fa altro.</p>
+    <p>
+      Tocca <strong>1</strong> e di' “hello hello”. Poi tocca <strong>2</strong>: lì la pagina
+      prima parla e poi ascolta, come fa l'allenamento. Se 1 ti sente e 2 no, il colpevole è
+      la voce che tiene occupato l'audio.
+    </p>
 
     <div class="row">
       <div class="label">Safari offre il riconoscimento vocale</div>
       <div class="value" id="support">—</div>
     </div>
 
-    <button id="go" type="button">Prova ad ascoltare</button>
+    <button id="go" type="button">1 · Ascolta e basta</button>
+    <button id="go2" type="button" class="second">2 · Prima parla, poi ascolta</button>
 
     <div class="row">
       <div class="label">Che cosa è successo</div>
@@ -82,10 +88,7 @@
         events.textContent = log.join(" → ");
       }
 
-      document.getElementById("go").addEventListener("click", function () {
-        log = [];
-        errorBox.textContent = "—";
-        heard.textContent = "—";
+      function listen() {
         if (!Ctor) {
           note("niente da provare: Safari non offre la funzione");
           return;
@@ -117,6 +120,47 @@
           errorBox.textContent = String((err && err.message) || err);
           note("rifiutato subito");
         }
+      }
+
+      function reset() {
+        log = [];
+        errorBox.textContent = "—";
+        errorBox.className = "value";
+        heard.textContent = "—";
+      }
+
+      document.getElementById("go").addEventListener("click", function () {
+        reset();
+        listen();
+      });
+
+      // The order the trainer itself uses: the app speaks, then opens the
+      // microphone. On a phone those two share one audio route, so this is
+      // where a microphone that works alone can still come up empty.
+      document.getElementById("go2").addEventListener("click", function () {
+        reset();
+        if (!window.speechSynthesis) {
+          note("questo browser non parla");
+          listen();
+          return;
+        }
+        note("parlo");
+        var u = new SpeechSynthesisUtterance("Hello hello");
+        u.lang = "en-GB";
+        // An engine that accepts the words and never reports finishing would
+        // otherwise leave this test hanging, and a test that can hang tells
+        // her nothing on the one evening she runs it.
+        var went = false;
+        var go = function (why) {
+          if (went) return;
+          went = true;
+          note(why);
+          setTimeout(listen, 400);
+        };
+        u.onend = function () { go("ho finito di parlare"); };
+        setTimeout(function () { go("la voce non ha risposto, ascolto lo stesso"); }, 5000);
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
       });
     </script>
   </body>
