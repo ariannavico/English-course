@@ -130,8 +130,10 @@
       var gotWords = false;
       var spokeFirst = false;
       var log = [];
+      var startedAt = 0;
       function note(what) {
-        log.push(what);
+        var ms = startedAt ? Date.now() - startedAt : 0;
+        log.push(what + " " + ms + "ms");
         events.textContent = log.join(" → ");
       }
 
@@ -187,6 +189,7 @@
         // this page exists to catch in the app.
         var mySession = ++sessionId;
         var mine = function () { return sessionId === mySession; };
+        var weClosed = false;
         // Started straight from the tap, which is the friendliest case there is:
         // if even this fails, nothing the app does would have worked either.
         var rec = new Ctor();
@@ -220,7 +223,12 @@
         };
         rec.onerror = function (e) {
           if (!mine()) return;
-          failedWith = (e && e.error) || "sconosciuto";
+          var code = (e && e.error) || "sconosciuto";
+          if (code === "aborted" && weClosed) {
+            note("chiuso da noi");
+            return;
+          }
+          failedWith = code;
           errorBox.textContent = failedWith;
           errorBox.className = "value no";
           note("errore");
@@ -246,14 +254,20 @@
           verdict();
         };
         try {
+          startedAt = Date.now();
           rec.start();
           openRec = rec;
           note("richiesto");
           // An engine that opens and then never closes would leave her with no
           // verdict at all, which is the one outcome this page must not have.
+          // Closing it is OUR doing, so the abort it causes is not her fault
+          // and is not reported as one — the mistake this page made twice.
           setTimeout(function () {
+            if (!mine()) return;
+            weClosed = true;
+            note("chiudo io, tempo scaduto");
             try { rec.stop(); } catch (e) { /* already gone */ }
-          }, 6000);
+          }, 8000);
         } catch (err) {
           errorBox.textContent = String((err && err.message) || err);
           note("rifiutato subito");
