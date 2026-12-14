@@ -33,6 +33,8 @@
       .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
       button.second { background: #6d28d9; }
       button.third { background: #047857; }
+      button.seventh { background: #7c2d12; }
+      button.eighth { background: #334155; }
       button.fifth { background: #0f766e; }
       button.sixth { background: #b45309; }
       button.fourth { background: #b45309; }
@@ -84,6 +86,8 @@
     <button id="go4" type="button" class="fourth">4 · Parla e ascolta, tre volte di fila</button>
     <button id="go5" type="button" class="fifth">5 · La tua voce arriva davvero? (senza riconoscimento)</button>
     <button id="go6" type="button" class="sixth">6 · Prova con altre lingue</button>
+    <button id="go7" type="button" class="seventh">7 · Cinque ascolti, SEMPRE LO STESSO riconoscitore</button>
+    <button id="go8" type="button" class="eighth">8 · Cinque ascolti, UNO NUOVO ogni volta</button>
 
     <details>
       <summary>Dettagli</summary>
@@ -660,6 +664,89 @@
         };
         go();
       });
+
+      // "La prima volta capisce, poi se riprovo non capisce più" — said about
+      // every surface we have built today, and now about language too, which
+      // means the question was never WHAT we ask for but HOW MANY TIMES.
+      // Something is spent after the first attempts and never comes back. The
+      // known remedy is to keep ONE recogniser and reuse it rather than build
+      // a fresh one per turn, and these two buttons are the same marathon with
+      // that one difference, so the comparison settles it instead of us
+      // believing it.
+      function marathon(reuse) {
+        var Ctor = recogniser();
+        if (!Ctor) {
+          note("niente da provare");
+          return;
+        }
+        reset(false);
+        var TIMES = 5;
+        var done = 0;
+        var results = [];
+        var shared = reuse ? new Ctor() : null;
+        var show = function () {
+          verdictBox.textContent = results.join("  ·  ");
+          verdictBox.className = "value";
+        };
+        var attempt = function () {
+          if (done >= TIMES) {
+            statusBox.textContent = "Finito.";
+            var heard = results.filter(function (r) { return r.indexOf("—") === -1; }).length;
+            verdictBox.textContent =
+              (reuse ? "STESSO riconoscitore" : "UNO NUOVO ogni volta") +
+              " — ha capito " + heard + " volte su " + TIMES + ":  " + results.join("  ·  ");
+            verdictBox.className = "value " + (heard === TIMES ? "yes" : "no");
+            return;
+          }
+          done += 1;
+          var n = done;
+          statusBox.textContent = "PARLA ORA (" + n + " di " + TIMES + ") — di' \u201chello\u201d";
+          whenFree(function () {
+            var rec = reuse ? shared : new Ctor();
+            var words = "";
+            var failed = "";
+            var weClose = false;
+            rec.lang = "en-GB";
+            rec.interimResults = true;
+            rec.continuous = false;
+            rec.maxAlternatives = 1;
+            rec.onresult = function (e) {
+              var s = "";
+              for (var i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
+              words = s.trim();
+              if (words) statusBox.textContent = n + ": " + words;
+            };
+            rec.onerror = function (e) {
+              var code = (e && e.error) || "?";
+              if (!(code === "aborted" && weClose)) failed = code;
+            };
+            rec.onend = function () {
+              openRec = null;
+              results.push(n + ": " + (words || (failed ? failed : "—")));
+              show();
+              setTimeout(attempt, 900);
+            };
+            try {
+              startedAt = Date.now();
+              rec.start();
+              openRec = rec;
+              note(n + " partito");
+              setTimeout(function () {
+                weClose = true;
+                try { rec.stop(); } catch (err) { /* già chiuso */ }
+              }, 4000);
+            } catch (err) {
+              results.push(n + ": non parte");
+              show();
+              setTimeout(attempt, 900);
+            }
+          });
+        };
+        attempt();
+      }
+
+      document.getElementById("go7").addEventListener("click", function () { marathon(true); });
+      document.getElementById("go8").addEventListener("click", function () { marathon(false); });
 
       document.getElementById("go2").addEventListener("click", function () {
         reset(true);
