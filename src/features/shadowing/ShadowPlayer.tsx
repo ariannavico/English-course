@@ -774,6 +774,10 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         </span>
       </button>
 
+      {/* Reachable on the phone itself, since the phone is the only place some
+          of these failures happen and the only place anyone can report them. */}
+      <AudioDiagnostics />
+
       <details className={styles.hfHow}>
         <summary>Come funziona</summary>
         <p>

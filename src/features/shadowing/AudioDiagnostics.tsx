@@ -13,12 +13,20 @@ function asText(): string {
     `ultimo evento: ${d.lastEvent}${d.lastError ? ` (${d.lastError})` : ""}`,
     `motore: parla=${d.engine.speaking} in coda=${d.engine.pending} in pausa=${d.engine.paused}`,
     `frase: ${d.lastSpoken ?? "—"}`,
+    "",
+    `microfono disponibile: ${d.recognition.supported ? "sì" : "no"}`,
+    `sessioni microfono: ${d.recognition.sessions} (chiuse senza sentire nulla: ${d.recognition.emptySessions})`,
+    `ultimo errore microfono: ${d.recognition.lastError ?? "nessuno"}`,
+    `ultima cosa sentita: ${d.recognition.lastHeard ?? "—"}`,
+
     `browser: ${navigator.userAgent}`,
   ].join("\n");
 }
 
 /**
- * Shown when the engine took a line and said nothing. A silent
+ * What the page knows about speaking and listening, in words she can copy.
+ *
+ * Shown where the engine took a line and said nothing, A silent
  * `speechSynthesis` usually raises no error at all, so rather than sending the
  * learner to a developer console, the page reports what it knows and offers to
  * copy it.

@@ -17,6 +17,20 @@ export interface SpeechDiagnostics {
   lastEvent: "nessuno" | "start" | "end" | "error";
   lastError: string | null;
   engine: { speaking: boolean; pending: boolean; paused: boolean };
+  /**
+   * The listening side. Its error code is the one word that says why a
+   * microphone stopped — "not-allowed", "service-not-allowed",
+   * "audio-capture", "no-speech" — and without it a silent microphone is
+   * indistinguishable from a quiet learner.
+   */
+  recognition: {
+    supported: boolean;
+    sessions: number;
+    /** Sessions that opened and closed without hearing a single word. */
+    emptySessions: number;
+    lastError: string | null;
+    lastHeard: string | null;
+  };
 }
 
 /** How long to wait for `start` before warning that nothing is coming out. Long
@@ -80,6 +94,12 @@ export class SpeechService {
 
   /** A tap has already bought us the right to speak (see `unlock`). */
   private unlocked = false;
+
+  /* The listening side, kept only so a phone can report what went wrong. */
+  private recSessions = 0;
+  private recEmpty = 0;
+  private recLastError: string | null = null;
+  private recLastHeard: string | null = null;
 
   constructor() {
     // Voices load lazily in some browsers; prime the list so the first click can
@@ -382,6 +402,13 @@ export class SpeechService {
       lastSpoken: this.lastSpoken,
       lastEvent: this.lastEvent,
       lastError: this.lastError,
+      recognition: {
+        supported: Boolean(window.SpeechRecognition ?? window.webkitSpeechRecognition),
+        sessions: this.recSessions,
+        emptySessions: this.recEmpty,
+        lastError: this.recLastError,
+        lastHeard: this.recLastHeard,
+      },
       engine: {
         speaking: synth?.speaking ?? false,
         pending: synth?.pending ?? false,
@@ -427,6 +454,8 @@ export class SpeechService {
     if (!Ctor) return null;
 
     const rec = new Ctor();
+    this.recSessions += 1;
+    let heardSomething = false;
     rec.lang = "en-GB";
     rec.interimResults = true;
     rec.continuous = true;
@@ -444,10 +473,21 @@ export class SpeechService {
         if (r.isFinal) isFinal = true;
       }
       settled = transcript.trim();
+      if (settled) {
+        heardSomething = true;
+        this.recLastHeard = settled;
+      }
       handlers.onResult(settled, isFinal);
     };
-    rec.onerror = () => handlers.onError?.("Speech recognition error");
+    // Keep the code itself. Throwing it away left every failure looking the
+    // same, which is how a microphone blocked by the browser and a learner who
+    // said nothing became the same event.
+    rec.onerror = (e) => {
+      this.recLastError = e?.error ?? "unknown";
+      handlers.onError?.(this.recLastError);
+    };
     rec.onend = () => {
+      if (!heardSomething) this.recEmpty += 1;
       handlers.onSettled?.(settled);
       handlers.onEnd?.();
     };
