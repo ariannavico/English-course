@@ -73,6 +73,7 @@
     <button id="go4" type="button" class="fourth">4 · Parla e ascolta, tre volte di fila</button>
 
     <div class="answer">
+      <div class="value big" id="status">—</div>
       <div class="label">Verdetto</div>
       <div class="value big" id="verdict">tocca un pulsante qui sopra</div>
       <div class="pair">
@@ -119,6 +120,7 @@
       var heard = document.getElementById("heard");
       var soundBox = document.getElementById("sound");
       var verdictBox = document.getElementById("verdict");
+      var statusBox = document.getElementById("status");
       var gotSound = false;
       var failedWith = null;
       var gotWords = false;
@@ -188,6 +190,7 @@
         soundBox.className = "value";
         verdictBox.textContent = "—";
         verdictBox.className = "value";
+        statusBox.textContent = "—";
       }
 
       // Said plainly, because the whole point is that she can read the answer
@@ -297,13 +300,14 @@
       });
 
       /**
-       * The trainer's own cycle, three times over, with a longer pause after
-       * the voice each round. Her runs said listening again is fine (four in a
-       * row passed) but SPEAKING first breaks the round after it — and the
-       * pause that matters, the one after the voice stops, is the one nobody
-       * has measured yet. No cancel() here: one variable at a time.
+       * The trainer's own cycle, three times over, and the only measure that
+       * counts: WHAT IT HEARD HER SAY each round. A session that opens and is
+       * not killed proves nothing — the fault is a live session that hears
+       * nothing, so "ok" has to mean words, not survival.
        */
-      var AFTER_VOICE = [400, 1500, 3000];
+      var ROUNDS = 3;
+      var SPEAK_GAP = 400;
+      var LISTEN_MS = 4000;
 
       document.getElementById("go4").addEventListener("click", function () {
         reset(true);
@@ -314,56 +318,63 @@
         var results = [];
         var round = 0;
 
+        function say(state) {
+          statusBox.textContent = state;
+        }
+
         function show() {
           verdictBox.textContent = results.join("  ·  ");
-          var good = results.join(" ").indexOf("interrotto") === -1;
-          verdictBox.className = "value " + (good ? "yes" : "no");
+          var deaf = results.join(" ").indexOf(": —") > -1;
+          verdictBox.className = "value " + (deaf ? "no" : "yes");
         }
 
         function cycle() {
-          var gap = AFTER_VOICE[round];
-          var label = round + 1 + "º (dopo " + gap + "ms)";
+          var label = round + 1 + "º";
+          say("Ascolta la voce…");
           var u = new SpeechSynthesisUtterance("Hello hello");
           u.lang = "en-GB";
           var went = false;
-          var afterVoice = function () {
+          var go = function () {
             if (went) return;
             went = true;
-            setTimeout(function () { listenOnce(label, gap); }, gap);
+            setTimeout(function () { listenToHer(label); }, SPEAK_GAP);
           };
-          u.onend = afterVoice;
-          setTimeout(afterVoice, 5000);
-          note("parlo " + label);
+          u.onend = go;
+          setTimeout(go, 5000);
           window.speechSynthesis.speak(u);
         }
 
-        function listenOnce(label, gap) {
+        function listenToHer(label) {
           var rec = new Ctor();
           rec.lang = "en-GB";
           rec.interimResults = true;
-          var killed = false;
+          var words = "";
           var sound = false;
           var closed = false;
           var refused = null;
 
           rec.onaudiostart = function () { sound = true; };
+          rec.onresult = function (e) {
+            var s = "";
+            for (var i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
+            if (s.trim()) words = s.trim();
+            heard.textContent = words;
+          };
           rec.onerror = function (e) {
             var code = (e && e.error) || "sconosciuto";
-            if (code !== "aborted") refused = code;
-            else if (!closed) killed = true;
+            if (code !== "aborted" || !closed) refused = code;
           };
           rec.onend = function () {
-            results.push(
-              label + ": " + (refused ? "rifiutato (" + refused + ")" : killed ? "interrotto" : sound ? "ok" : "nessun suono")
-            );
+            results.push(label + ": " + (words ? "«" + words + "»" : refused ? refused : sound ? "— (suono sì)" : "— (niente suono)"));
             show();
             round += 1;
-            if (round < AFTER_VOICE.length) setTimeout(cycle, 800);
-            else note("misura finita");
+            if (round < ROUNDS) setTimeout(cycle, 900);
+            else say("Finito. Guarda il verdetto.");
           };
 
           try {
             rec.start();
+            say("PARLA ORA — di' “hello hello”");
           } catch (err) {
             results.push(label + ": rifiutato subito");
             show();
@@ -372,7 +383,7 @@
           setTimeout(function () {
             closed = true;
             try { rec.stop(); } catch (e) { /* already gone */ }
-          }, 2500);
+          }, LISTEN_MS);
         }
 
         cycle();
