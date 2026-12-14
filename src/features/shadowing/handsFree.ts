@@ -26,7 +26,7 @@ export const SPOKEN = {
   pass: "Good.",
   retry: "Again.",
   unheard: "I didn't hear you.",
-  deaf: "I can't hear anything. Stopping.",
+  deaf: "I can't hear you. I'll keep reading, so repeat after me.",
   skipped: "Skipping.",
   finished: "That's the end. Well done.",
 } as const;
@@ -80,6 +80,14 @@ export function listeningWindowMs(line: string): number {
   return Math.max(4000, Math.round(words * 500 + 3000));
 }
 
+/**
+ * How long to let the audio settle after the app stops speaking, before the
+ * microphone is opened. On WebKit the session is reported not to return to
+ * recording cleanly when the two are back to back, which would fit an iPhone
+ * that hears the first line and nothing after it.
+ */
+export const MIC_SETTLE_MS = 400;
+
 /** How many times a sleeping microphone is woken inside one listening window. */
 export const MAX_RESTARTS = 3;
 
@@ -123,8 +131,12 @@ export interface AttemptInput {
 export interface AttemptOutcome {
   /** Spoken before anything else happens. */
   say: string;
-  /** repeat: say the line again and listen again. */
-  then: "repeat" | "next" | "stop";
+  /**
+   * repeat: say the line again and listen again.
+   * read-only: the microphone is not answering — go on through the deck
+   * reading each line and leaving a gap, without judging anything.
+   */
+  then: "repeat" | "next" | "stop" | "read-only";
   /** The score, when there was something to score. */
   accuracy: number | null;
   /** Rounds of silence after this one. */
@@ -152,8 +164,12 @@ export function afterAttempt(input: AttemptInput): AttemptOutcome {
 
   if (!transcript.trim()) {
     const now = silences + 1;
+    // A microphone that has stopped answering used to end the session. But
+    // the lines are still worth hearing and repeating, and she may be somewhere
+    // she cannot stop to fix anything, so the mode carries on WITHOUT judging
+    // instead of leaving her in silence.
     return now >= DEAF_AFTER
-      ? { say: SPOKEN.deaf, then: "stop", accuracy: null, silences: now }
+      ? { say: SPOKEN.deaf, then: "read-only", accuracy: null, silences: now }
       : { say: SPOKEN.unheard, then: "repeat", accuracy: null, silences: now };
   }
 

@@ -61,7 +61,9 @@ describe("hands-free · quando il microfono non sente", () => {
 
   it("si ferma dopo qualche giro a vuoto invece di lasciarla parlare al nulla", () => {
     const out = afterAttempt({ line: LINE, transcript: "", silences: DEAF_AFTER - 1 });
-    expect(out.then).toBe("stop");
+    // It used to end the session here. A deck is still worth hearing, and she
+    // may be driving, so it goes on reading instead of going quiet on her.
+    expect(out.then).toBe("read-only");
     expect(out.say).toBe(SPOKEN.deaf);
   });
 
@@ -179,5 +181,21 @@ describe("afterRecognitionClosed", () => {
     expect(
       afterRecognitionClosed({ transcript: "   ", weAskedItToStop: false, restarts: 0 }),
     ).toBe("listen-again");
+  });
+});
+
+describe("a microphone that stops answering", () => {
+  it("keeps reading the deck instead of ending the session", () => {
+    const silent = { line: "We travel abroad every summer.", transcript: "" };
+    expect(afterAttempt({ ...silent, silences: 0 }).then).toBe("repeat");
+    expect(afterAttempt({ ...silent, silences: 1 }).then).toBe("repeat");
+    expect(afterAttempt({ ...silent, silences: DEAF_AFTER - 1 }).then).toBe("read-only");
+  });
+
+  it("still stops when she asks it to, deaf or not", () => {
+    // "stop" is hers to say; losing the microphone must not take it away.
+    expect(afterAttempt({ line: "We travel abroad.", transcript: "stop", silences: 5 }).then).toBe(
+      "stop",
+    );
   });
 });

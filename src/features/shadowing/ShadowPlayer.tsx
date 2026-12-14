@@ -18,6 +18,7 @@ import {
   keepAwake,
   afterRecognitionClosed,
   listeningWindowMs,
+  MIC_SETTLE_MS,
 } from "./handsFree";
 import { scoreAttempt, type LineScore } from "./score";
 import { CLEARED_AT, type DeckProgress, type ShadowDeck } from "./types";
@@ -274,6 +275,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   const closing = useRef(false);
   /** Wake-ups spent on a microphone that fell asleep inside this window. */
   const restarts = useRef(0);
+  /** The microphone stopped answering: read the rest of the deck instead. */
+  const [micDead, setMicDead] = useState(false);
 
   // The loop reads these rather than closing over them, so a step that starts
   // now still acts on where we are when it finishes.
@@ -308,6 +311,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     // Safari will give us, and the mode speaks from a timer, not from a tap.
     unlockSpeech();
     silences.current = 0;
+    setMicDead(false);
     setScore(null);
     setLastAttempt(null);
     setAttempting(false);
@@ -330,9 +334,17 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
    */
   const moveOn = useCallback(() => {
     if (positionRef.current + 1 >= order.length) {
+      // Say goodbye BEFORE leaving the line behind. Moving first tears down the
+      // view that is speaking, and the farewell was swallowed — which left her
+      // waiting in silence for a line that was never coming.
       setSpoken(SPOKEN.finished);
-      speak(SPOKEN.finished, { rate: 1, onEnd: stopHandsFree });
-      goTo(order.length);
+      speak(SPOKEN.finished, {
+        rate: 1,
+        onEnd: () => {
+          goTo(order.length);
+          stopHandsFree();
+        },
+      });
       return;
     }
     goTo(positionRef.current + 1);
@@ -362,30 +374,44 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     restarts.current = 0;
     // Never record the app's own voice.
     stopSpeaking();
-    if (!canListen) {
+    if (!canListen || micDead) {
       // No recognition here (an iPhone, say): leave a gap to repeat into, then
       // carry on. Nothing can be judged, so nothing keeps her on a line.
       timer.current = window.setTimeout(moveOn, listeningWindowMs(lineRef.current));
       return clearTimer;
     }
-    startListening();
+    // Let the audio settle before opening the microphone: see MIC_SETTLE_MS.
+    // Her window starts after it, so the pause costs her no speaking time.
     timer.current = window.setTimeout(() => {
-      closing.current = true;
-      stopListening();
-      // If recognition never reports back at all, judge anyway rather than
-      // leaving her talking into a loop that has quietly stalled.
-      backstop.current = window.setTimeout(() => setPhase("judge"), 2500);
-    }, listeningWindowMs(lineRef.current));
+      startListening();
+      timer.current = window.setTimeout(() => {
+        closing.current = true;
+        stopListening();
+        // If recognition never reports back at all, judge anyway rather than
+        // leaving her talking into a loop that has quietly stalled.
+        backstop.current = window.setTimeout(() => setPhase("judge"), 2500);
+      }, listeningWindowMs(lineRef.current));
+    }, MIC_SETTLE_MS);
     return () => {
       clearTimer();
       if (backstop.current != null) window.clearTimeout(backstop.current);
       backstop.current = null;
     };
-  }, [phase, turn, canListen, startListening, stopListening, stopSpeaking, clearTimer, moveOn]);
+  }, [
+    phase,
+    turn,
+    canListen,
+    micDead,
+    startListening,
+    stopListening,
+    stopSpeaking,
+    clearTimer,
+    moveOn,
+  ]);
 
   /** Recognition has handed over what it heard: now it can be judged. */
   useEffect(() => {
-    if (phase !== "listen" || !canListen) return;
+    if (phase !== "listen" || !canListen || micDead) return;
     if (settled === settledAtStart.current) return; // nothing reported yet
     // A microphone that closed itself on silence has not answered anything.
     if (
@@ -404,7 +430,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     if (backstop.current != null) window.clearTimeout(backstop.current);
     backstop.current = null;
     setPhase("judge");
-  }, [phase, settled, canListen, clearTimer, startListening]);
+  }, [phase, settled, canListen, micDead, clearTimer, startListening]);
 
   /** Say how it went, then either stay on this line or move on. */
   useEffect(() => {
@@ -428,6 +454,10 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
 
     const carryOn = () => {
       if (outcome.then === "stop") stopHandsFree();
+      else if (outcome.then === "read-only") {
+        setMicDead(true);
+        moveOn();
+      }
       else if (outcome.then === "next") moveOn();
       else sayAgain(); // stay on this line, as she asked
     };
