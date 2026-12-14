@@ -103,6 +103,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     settled,
     startListening,
     stopListening,
+    unlockSpeech,
   } = useSpeech();
 
   const [progress, setProgress] = useState<DeckProgress>(() =>
@@ -298,6 +299,9 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   }, [clearTimer, stopListening, stopSpeaking]);
 
   const startHandsFree = useCallback(() => {
+    // First, and before anything async: this tap is the only permission iOS
+    // Safari will give us, and the mode speaks from a timer, not from a tap.
+    unlockSpeech();
     silences.current = 0;
     setScore(null);
     setLastAttempt(null);
@@ -307,7 +311,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     });
     setTurn((t) => t + 1);
     setPhase("say");
-  }, []);
+  }, [unlockSpeech]);
 
   /** Say this line again from the top (a retry, or the next line). */
   const sayAgain = useCallback(() => {
@@ -336,6 +340,11 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     setSpoken(lineRef.current);
     speak(lineRef.current, {
       rate: RATES[rateRef.current],
+      // A mode she is not watching must not fail in silence: if the engine
+      // takes the line and stays mute, say so on screen. Sound arriving late
+      // takes the warning back.
+      onStart: () => setAudioStalled(false),
+      onStall: () => setAudioStalled(true),
       onEnd: () => setPhase("listen"),
     });
   }, [phase, turn, speak]);
@@ -530,6 +539,11 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         <button type="button" className={styles.drivingStop} onClick={stopHandsFree}>
           Torna ai comandi
         </button>
+        {audioStalled && (
+          <span className={styles.drivingMute}>
+            Non esce audio. Controlla il tasto silenzioso e il volume.
+          </span>
+        )}
         <span className={styles.drivingHint}>
           Di' <em>next</em> per saltare, <em>stop</em> per chiudere
         </span>

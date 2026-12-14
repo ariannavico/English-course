@@ -758,3 +758,16 @@
   line-height: 1.4;
   color: var(--text-muted);
 }
+
+/* The engine took the line and stayed mute. On a phone this is almost always
+   the silent switch, which no amount of code can reach. */
+.drivingMute {
+  max-width: 24ch;
+  padding: 0.5rem 0.8rem;
+  border-radius: var(--r-md);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+}

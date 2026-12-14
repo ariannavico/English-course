@@ -39,6 +39,19 @@ function detach(u: SpeechSynthesisUtterance): void {
   u.onerror = null;
 }
 
+/**
+ * Sniffing the browser is a poor habit, kept here because the thing being
+ * detected IS the browser: only iOS withholds speech from a timer. iPadOS
+ * reports itself as a Mac, hence the touch-point test.
+ */
+function onIOS(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
 export class SpeechService {
   private synth: SpeechSynthesis | null =
     typeof window !== "undefined" ? window.speechSynthesis ?? null : null;
@@ -65,6 +78,9 @@ export class SpeechService {
   /** The learner pressed pause: the keepalive must not undo that. */
   private userPaused = false;
 
+  /** A tap has already bought us the right to speak (see `unlock`). */
+  private unlocked = false;
+
   constructor() {
     // Voices load lazily in some browsers; prime the list so the first click can
     // pick an English voice instead of falling back silently.
@@ -76,6 +92,34 @@ export class SpeechService {
 
   canSpeak(): boolean {
     return this.synth !== null;
+  }
+
+  /**
+   * Spend a real tap on permission to speak later.
+   *
+   * iOS Safari starts the engine only from inside a genuine user gesture, and
+   * it refuses SILENTLY — no error, no event, simply nothing. Hands-free mode
+   * speaks from a timer, which is not a gesture, so without this the whole
+   * mode is mute on an iPhone while every button elsewhere works. One blank,
+   * silent utterance spoken inside the tap unlocks the engine for the visit.
+   *
+   * iOS ONLY, deliberately. Engines disagree about blank utterances — some
+   * queue them, some wedge on them — and the trick is needed nowhere else, so
+   * only the browser with the restriction pays for it. This is the narrow fix
+   * on purpose: the browsers where the mode already speaks cannot be touched
+   * by it at all.
+   */
+  unlock(): void {
+    const synth = this.synth;
+    if (!synth || this.unlocked || !onIOS()) return;
+    this.unlocked = true;
+    try {
+      const silent = new SpeechSynthesisUtterance(" ");
+      silent.volume = 0;
+      synth.speak(silent);
+    } catch {
+      // An engine that refuses even this will report itself through onStall.
+    }
   }
 
   canListen(): boolean {
