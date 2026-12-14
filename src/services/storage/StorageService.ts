@@ -42,9 +42,6 @@ export const STORAGE_KEYS = {
   shadowDecks: "shadowDecks",
   /** Consent to the online translator, and the lines already translated. */
   translations: "translations",
-  /** What the microphone did on each hands-free run, so a phone's failures
-   *  can be read somewhere other than that phone. */
-  micLog: "micLog",
   // Second-release unified model (feat/second-release, Phase 1).
   units: "units",
   reviewItems: "reviewItems",

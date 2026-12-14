@@ -17,6 +17,8 @@ export function useSpeech() {
    * judge by: wait for this to move instead.
    */
   const [settled, setSettled] = useState(0);
+  /** The browser's own word for why listening stopped, kept for the screen. */
+  const [micError, setMicError] = useState<string | null>(null);
   /** True from the moment a line actually starts coming out until it ends. */
   const [speaking, setSpeaking] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -83,7 +85,11 @@ export function useSpeech() {
     setTranscript("");
     setFinalTranscript("");
     const handle = speechService.listen({
-      onResult: (t) => setTranscript(t),
+      onResult: (t) => {
+        setTranscript(t);
+        // Something came through, so whatever failed before is history.
+        if (t) setMicError(null);
+      },
       onSettled: (t) => {
         setFinalTranscript(t);
         setSettled((n) => n + 1);
@@ -92,7 +98,8 @@ export function useSpeech() {
         handleRef.current = null;
         setListening(false);
       },
-      onError: () => {
+      onError: (code) => {
+        setMicError(code);
         handleRef.current = null;
         setListening(false);
       },
@@ -121,6 +128,7 @@ export function useSpeech() {
     transcript,
     finalTranscript,
     settled,
+    micError,
     startListening,
     stopListening,
   };

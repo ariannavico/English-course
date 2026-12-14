@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Icon, ProgressBar, type IconName } from "@/components/ui";
-import { AudioDiagnostics } from "./AudioDiagnostics";
-import { recordRun, snapshot } from "./micLog";
 import {
   TRANSLATOR_NAME,
   hasTranslationConsent,
@@ -19,6 +17,9 @@ import {
   keepAwake,
   afterRecognitionClosed,
   listeningWindowMs,
+  micErrorInItalian,
+  surroundings,
+  whyNoRecognition,
   MIC_SETTLE_MS,
 } from "./handsFree";
 import { scoreAttempt, type LineScore } from "./score";
@@ -104,6 +105,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     transcript,
     finalTranscript,
     settled,
+    micError,
     startListening,
     stopListening,
   } = useSpeech();
@@ -275,8 +277,6 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   const closing = useRef(false);
   /** Wake-ups spent on a microphone that fell asleep inside this window. */
   const restarts = useRef(0);
-  /** Counters as they stood when this run began, so it reports its own. */
-  const runStart = useRef<{ sessions: number; empty: number } | null>(null);
   /** The microphone stopped answering: read the rest of the deck instead. */
   const [micDead, setMicDead] = useState(false);
 
@@ -299,11 +299,6 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   }, []);
 
   const stopHandsFree = useCallback(() => {
-    // Keep what the microphone did, before the counters move on.
-    if (runStart.current) {
-      recordRun(runStart.current, positionRef.current + 1);
-      runStart.current = null;
-    }
     clearTimer();
     setPhase("off");
     setSpoken("");
@@ -316,7 +311,6 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
   const startHandsFree = useCallback(() => {
     silences.current = 0;
     setMicDead(false);
-    runStart.current = snapshot();
     setScore(null);
     setLastAttempt(null);
     setAttempting(false);
@@ -514,6 +508,15 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         </button>
         <div className={styles.summary}>
           <h2>Fine del giro</h2>
+          {/* A dead microphone reads the deck to the end, so THIS is the screen
+              she lands on when it fails. The reason has to be here too, or it
+              is shown only where she never arrives. */}
+          {micError && (
+            <p className={styles.micWhy}>
+              <strong>Microfono:</strong> {micErrorInItalian(micError)}{" "}
+              <code className={styles.micCode}>{micError}</code>
+            </p>
+          )}
           <p className={styles.summaryStat}>
             <strong>{cleared}</strong> {cleared === 1 ? "frase" : "frasi"} su {deck.lines.length}{" "}
             {cleared === 1 ? "detta" : "dette"} per intero ({deckPercent(deck, progress)}%)
@@ -598,6 +601,11 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         {audioStalled && (
           <span className={styles.drivingMute}>
             Non esce audio. Controlla il tasto silenzioso e il volume.
+          </span>
+        )}
+        {micDead && micError && (
+          <span className={styles.drivingMute}>
+            {micErrorInItalian(micError)} <code>{micError}</code>
           </span>
         )}
         <span className={styles.drivingHint}>
@@ -779,9 +787,12 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         </span>
       </button>
 
-      {/* Reachable on the phone itself, since the phone is the only place some
-          of these failures happen and the only place anyone can report them. */}
-      <AudioDiagnostics />
+      {micError && (
+        <p className={styles.micWhy}>
+          <strong>Microfono:</strong> {micErrorInItalian(micError)}{" "}
+          <code className={styles.micCode}>{micError}</code>
+        </p>
+      )}
 
       <details className={styles.hfHow}>
         <summary>Come funziona</summary>
@@ -801,14 +812,13 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
             in Chrome
             o Safari — nei browser incorporati in un'altra app la voce non funziona.
           </p>
-          <AudioDiagnostics />
         </div>
       )}
 
       {!canListen && (
         <p className={styles.note}>
-          Questo browser non riconosce la voce: puoi comunque ascoltare e ripetere ad alta voce, poi
-          passare avanti. Su Chrome o Safari arriva anche il controllo automatico.
+          {whyNoRecognition(surroundings())} Puoi comunque ascoltare e ripetere ad alta voce, poi
+          passare avanti.
         </p>
       )}
 

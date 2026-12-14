@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { MIC_LOG_LIMIT, withRun, type MicRun } from "@/features/shadowing/micLog";
-import { runAsText } from "@/features/shadowing/AudioDiagnostics";
 
 import {
   afterRecognitionClosed,
+  micErrorInItalian,
+  whyNoRecognition,
   MAX_RESTARTS,
   DEAF_AFTER,
   PASS_MARK,
@@ -203,34 +203,53 @@ describe("a microphone that stops answering", () => {
   });
 });
 
-describe("the microphone log", () => {
-  const run = (at: string): MicRun => ({
-    at,
-    device: "iPhone",
-    lines: 3,
-    sessions: 9,
-    empty: 9,
-    lastError: "service-not-allowed",
-    lastHeard: null,
-    spoke: true,
+describe("micErrorInItalian", () => {
+  it("explains a refusal in terms of what the mode actually does", () => {
+    // The two codes that would mean hands-free cannot work on that browser at
+    // all: the request does not come from a tap, and by design it never will.
+    for (const code of ["not-allowed", "service-not-allowed"]) {
+      expect(micErrorInItalian(code)).toContain("non parte da un tuo tocco");
+    }
   });
 
-  it("keeps the newest run first", () => {
-    const kept = withRun([run("2026-12-01T10:00:00Z")], run("2026-12-02T10:00:00Z"));
-    expect(kept[0].at).toBe("2026-12-02T10:00:00Z");
-    expect(kept).toHaveLength(2);
+  it("tells a refusal apart from an empty room", () => {
+    expect(micErrorInItalian("no-speech")).toContain("non ha sentito nulla");
+    expect(micErrorInItalian("audio-capture")).toContain("non è disponibile");
   });
 
-  it("names the device and the error, which is the whole point of reading it", () => {
-    const text = runAsText(run("2026-12-14T09:30:00Z"));
-    expect(text).toContain("iPhone/iPad");
-    expect(text).toContain("service-not-allowed");
-    expect(text).toContain("9 aperture, 9 senza sentire nulla");
+  it("says nothing when nothing went wrong", () => {
+    expect(micErrorInItalian(null)).toBeNull();
   });
 
-  it("stays small, so a log never grows inside her data", () => {
-    let runs: MicRun[] = [];
-    for (let i = 0; i < MIC_LOG_LIMIT + 7; i++) runs = withRun(runs, run(`2026-12-${i}`));
-    expect(runs).toHaveLength(MIC_LOG_LIMIT);
+  it("still says something for a code it has never seen", () => {
+    expect(micErrorInItalian("something-new")).toBe("Il microfono si è fermato.");
+  });
+});
+
+describe("whyNoRecognition", () => {
+  it("names the Home screen, because that one she can undo in a second", () => {
+    const why = whyNoRecognition({ ios: true, standalone: true, inApp: false });
+    expect(why).toContain("schermata Home");
+    expect(why).toContain("Safari");
+  });
+
+  it("names a browser living inside another app", () => {
+    expect(whyNoRecognition({ ios: false, standalone: false, inApp: true })).toContain(
+      "dentro un'altra app",
+    );
+  });
+
+  it("sends her to the two switches, the iOS causes she can actually act on", () => {
+    const why = whyNoRecognition({ ios: true, standalone: false, inApp: false });
+    expect(why).toContain("Siri");
+    expect(why).toContain("Dettatura");
+    // Never the iOS version: it is the one cause she could do nothing about.
+    expect(why).not.toContain("14.5");
+  });
+
+  it("says the plain thing anywhere else", () => {
+    expect(whyNoRecognition({ ios: false, standalone: false, inApp: false })).toBe(
+      "Questo browser non riconosce la voce.",
+    );
   });
 });

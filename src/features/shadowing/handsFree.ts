@@ -117,6 +117,82 @@ export function afterRecognitionClosed(input: {
   return "listen-again";
 }
 
+/**
+ * The browser's error code, said plainly.
+ *
+ * The code itself is the useful part — it is what decides whether anything can
+ * be done — but it means nothing to the person reading it, and she is the one
+ * holding the phone where the failure happens.
+ */
+export function micErrorInItalian(code: string | null): string | null {
+  if (!code) return null;
+  switch (code) {
+    case "not-allowed":
+    case "service-not-allowed":
+      return "Il browser non concede il microfono: in questa modalità la richiesta non parte da un tuo tocco.";
+    case "no-speech":
+      return "Il microfono si è aperto ma non ha sentito nulla.";
+    case "audio-capture":
+      return "Il microfono del dispositivo non è disponibile.";
+    case "network":
+      return "Il riconoscimento vocale ha perso la connessione.";
+    case "aborted":
+      return "L'ascolto è stato interrotto.";
+    default:
+      return "Il microfono si è fermato.";
+  }
+}
+
+/** What the page can tell about where it is running. */
+export interface Surroundings {
+  ios: boolean;
+  /** Opened from the Home screen, as an installed app. */
+  standalone: boolean;
+  /** A browser inside another app, rather than the browser itself. */
+  inApp: boolean;
+}
+
+export function surroundings(): Surroundings {
+  if (typeof navigator === "undefined" || typeof window === "undefined") {
+    return { ios: false, standalone: false, inApp: false };
+  }
+  const ua = navigator.userAgent;
+  const ios =
+    /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone =
+    (navigator as { standalone?: boolean }).standalone === true ||
+    window.matchMedia?.("(display-mode: standalone)").matches === true;
+  // On iOS every real browser is WebKit and says "Safari"; a view embedded in
+  // another app does not.
+  const inApp = ios && !standalone && !/Safari/.test(ua);
+  return { ios, standalone, inApp };
+}
+
+/**
+ * Why this browser offers no speech recognition, as far as it can be told.
+ *
+ * "This browser doesn't recognise speech" is true and useless: it names no
+ * cause, and two of the causes are things she can undo in a second. On iOS the
+ * recogniser is withheld from a page opened off the Home screen, and from a
+ * browser living inside another app — in both cases Safari itself still has it.
+ */
+export function whyNoRecognition(env: Surroundings): string {
+  if (env.ios && env.standalone) {
+    return "Hai aperto l'app dalla schermata Home: lì iOS toglie il riconoscimento vocale. Aprila in Safari e torna il controllo della pronuncia.";
+  }
+  if (env.inApp) {
+    return "Stai usando un browser dentro un'altra app, dove il microfono non è disponibile. Apri la pagina direttamente in Safari.";
+  }
+  if (env.ios) {
+    // Safari leans on Apple's own speech stack, so it hands out the recogniser
+    // only where that stack is switched on. Both of these are her settings —
+    // unlike the iOS version, which is the cause she could do nothing about
+    // and the one this used to name.
+    return "Safari usa il riconoscimento di Apple, che qui risulta spento. Accendi Siri (Impostazioni → Siri) e la dettatura (Impostazioni → Generale → Tastiera → Dettatura), con l'inglese tra le lingue, poi riapri la pagina.";
+  }
+  return "Questo browser non riconosce la voce.";
+}
+
 export interface AttemptInput {
   /** The line she was asked to say. */
   line: string;

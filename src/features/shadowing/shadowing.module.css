@@ -470,43 +470,6 @@
   background: none;
   padding: 0;
 }
-.diag {
-  width: 100%;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-.diag summary {
-  cursor: pointer;
-  text-align: center;
-}
-.diagText {
-  margin: 8px 0 6px;
-  padding: 8px 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--text);
-}
-.diagCopy {
-  font: inherit;
-  font-size: 0.76rem;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-full);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-.diagCopy:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-
 .wordsRow {
   display: flex;
   justify-content: center;
@@ -772,9 +735,20 @@
   line-height: 1.4;
 }
 
-.diagTitle {
-  margin: 0.9rem 0 0.3rem;
+/* The reason the microphone stopped, where she cannot miss it: she is the one
+   holding the device it happens on. */
+.micWhy {
+  margin: 0.6rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--r-md);
+  background: var(--warning-soft);
+  color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.micCode {
+  font-family: var(--font-mono);
   font-size: 0.8rem;
-  font-weight: 700;
   color: var(--text-muted);
 }
