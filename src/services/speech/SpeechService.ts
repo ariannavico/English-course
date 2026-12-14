@@ -310,6 +310,13 @@ export class SpeechService {
     }, KEEPALIVE_MS);
   }
 
+  /** Safari on an iPhone or iPad — including an iPad that calls itself a Mac. */
+  private onApplePhone(): boolean {
+    const ua = navigator?.userAgent ?? "";
+    if (/iPad|iPhone|iPod/.test(ua)) return true;
+    return /Macintosh/.test(ua) && (navigator?.maxTouchPoints ?? 0) > 1;
+  }
+
   private stopKeepalive(): void {
     if (this.keepalive != null) {
       clearInterval(this.keepalive);
@@ -455,7 +462,13 @@ export class SpeechService {
     let weStopped = false;
     rec.lang = "en-GB";
     rec.interimResults = true;
-    rec.continuous = true;
+    // Continuous listening is what breaks her iPhone, and we have the
+    // measurement rather than a theory: the test page, which never asks for
+    // it, opened four sessions in a row with 400ms between them and survived
+    // every one. The trainer, which did ask for it, was cut down after the
+    // first line every single time. A turn covers one line, so continuous
+    // buys us nothing here and costs her the whole run.
+    rec.continuous = !this.onApplePhone();
     rec.maxAlternatives = 1;
 
     // The fullest transcript seen so far, which is what the attempt is judged on.

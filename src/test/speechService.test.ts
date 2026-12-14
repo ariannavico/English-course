@@ -544,3 +544,43 @@ describe("SpeechService — telling silence apart from a silent learner", () => 
     expect(service.diagnostics().recognition.sessionsWithSound).toBe(1);
   });
 });
+
+describe("SpeechService — asking a phone for what it can actually do", () => {
+  const IPHONE =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1";
+  const DESKTOP =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
+
+  beforeEach(() => {
+    AbortingRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", AbortingRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", AbortingRecognition);
+  });
+
+  it("does not ask an iPhone for continuous listening, which it cannot keep up", () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5 });
+    new SpeechService().listen({ onResult: () => {} });
+    expect(AbortingRecognition.last?.continuous).toBe(false);
+  });
+
+  it("still asks for it where it works, so nothing is lost on a computer", () => {
+    vi.stubGlobal("navigator", { userAgent: DESKTOP, maxTouchPoints: 0 });
+    new SpeechService().listen({ onResult: () => {} });
+    expect(AbortingRecognition.last?.continuous).toBe(true);
+  });
+
+  it("sees through an iPad that calls itself a Mac", () => {
+    vi.stubGlobal("navigator", {
+      userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/27.2 Safari/605.1.15",
+      maxTouchPoints: 5,
+    });
+    new SpeechService().listen({ onResult: () => {} });
+    expect(AbortingRecognition.last?.continuous).toBe(false);
+  });
+
+  it("keeps interim results everywhere: they are what the attempt is judged on", () => {
+    vi.stubGlobal("navigator", { userAgent: IPHONE, maxTouchPoints: 5 });
+    new SpeechService().listen({ onResult: () => {} });
+    expect(AbortingRecognition.last?.interimResults).toBe(true);
+  });
+});
