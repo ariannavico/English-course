@@ -33,6 +33,8 @@
       .ua { font-size: 0.75rem; color: #666; word-break: break-all; }
       button.second { background: #6d28d9; }
       button.third { background: #047857; }
+      .hint { font-size: 15px; color: #475569; margin: 10px 0 4px; }
+      button.tenth { background: #4c1d95; }
       button.ninth { background: #be123c; }
       button.seventh { background: #7c2d12; }
       button.eighth { background: #334155; }
@@ -85,11 +87,13 @@
     <button id="go2" type="button" class="second">2 · Prima parla, poi ascolta</button>
     <button id="go3" type="button" class="third">3 · Quanto deve aspettare fra un ascolto e l'altro</button>
     <button id="go4" type="button" class="fourth">4 · Parla e ascolta, tre volte di fila</button>
+    <p class="hint">Il <b>5</b> e il <b>10</b> vanno fatti <b>appena ricaricata la pagina</b>, prima di ogni altra prova.</p>
     <button id="go5" type="button" class="fifth">5 · La tua voce arriva davvero? (senza riconoscimento)</button>
     <button id="go6" type="button" class="sixth">6 · Prova con altre lingue</button>
     <button id="go7" type="button" class="seventh">7 · Cinque ascolti, SEMPRE LO STESSO riconoscitore</button>
     <button id="go8" type="button" class="eighth">8 · Cinque ascolti, UNO NUOVO ogni volta</button>
     <button id="go9" type="button" class="ninth">9 · UN SOLO microfono, tenuto aperto (di' hello tre volte)</button>
+    <button id="go10" type="button" class="tenth">10 · È il riconoscimento a rubarti il microfono? (prima e dopo)</button>
 
     <details>
       <summary>Dettagli</summary>
@@ -154,7 +158,13 @@
       var openRec = null;
       var afterEnd = null;
 
+      // Set once any recognition has run in this page load: a 0% reading
+      // after one of them means something very different from a 0% reading
+      // on a page that has not listened yet.
+      var recUsed = false;
+
       function whenFree(go) {
+        recUsed = true;
         if (!openRec) return go();
         var closing = openRec;
         openRec = null;
@@ -540,6 +550,122 @@
       // longer whether it is interrupted, but whether her voice reaches the
       // microphone at all. This measures the sound itself, with no
       // recognition anywhere near it.
+      // Peak volume over `ms`, straight from the microphone, with no
+      // recognition anywhere near it. Her run returned 0% while she shouted,
+      // which is why this now stands on its own and is used twice.
+      function measureLevel(ms, label, done) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          done(-1);
+          return;
+        }
+        navigator.mediaDevices
+          .getUserMedia({ audio: true })
+          .then(function (stream) {
+            var Ctx = window.AudioContext || window.webkitAudioContext;
+            var ctx = new Ctx();
+            if (ctx.resume) ctx.resume();
+            var an = ctx.createAnalyser();
+            an.fftSize = 512;
+            ctx.createMediaStreamSource(stream).connect(an);
+            var buf = new Uint8Array(an.fftSize);
+            var peak = 0;
+            var from = Date.now();
+            var timer = setInterval(function () {
+              an.getByteTimeDomainData(buf);
+              var loudest = 0;
+              for (var i = 0; i < buf.length; i++) {
+                var d = Math.abs(buf[i] - 128);
+                if (d > loudest) loudest = d;
+              }
+              var level = Math.round((loudest / 128) * 100);
+              if (level > peak) peak = level;
+              statusBox.textContent = label + " — volume " + level + "% (massimo " + peak + "%)";
+              if (Date.now() - from > ms) {
+                clearInterval(timer);
+                stream.getTracks().forEach(function (tr) { tr.stop(); });
+                if (ctx.close) ctx.close();
+                note(label + ": massimo " + peak + "%");
+                done(peak);
+              }
+            }, 100);
+          })
+          .catch(function () { done(-2); });
+      }
+
+      // The whole investigation now rests on one question: was the microphone
+      // already deaf, or does OUR recognition deafen it? This measures her
+      // voice, runs one listen, and measures again. Two numbers, one answer.
+      document.getElementById("go10").addEventListener("click", function () {
+        var Ctor = recogniser();
+        reset(false);
+        measureLevel(4000, "PARLA FORTE (prima)", function (before) {
+          if (before < 0) {
+            verdictBox.textContent = "Il microfono non è stato dato.";
+            verdictBox.className = "value no";
+            return;
+          }
+          statusBox.textContent = "Ora un ascolto breve…";
+          var afterListen = function () {
+            setTimeout(function () {
+              measureLevel(4000, "PARLA FORTE (dopo)", function (after) {
+                var verdetto =
+                  "Prima del riconoscimento: " + before + "%  ·  dopo: " + after + "%.  ";
+                if (before > 15 && after <= 5) {
+                  verdetto += "È IL RICONOSCIMENTO a lasciarti senza microfono: prima la tua voce arrivava, dopo no.";
+                  verdictBox.className = "value no";
+                } else if (before <= 5 && after <= 5) {
+                  verdetto += "Il microfono non riceve nulla nemmeno prima: l'audio se lo prende qualcos'altro, fuori da questa pagina.";
+                  verdictBox.className = "value no";
+                } else {
+                  verdetto += "La tua voce arriva prima e dopo: il microfono regge, il guasto è altrove.";
+                  verdictBox.className = "value yes";
+                }
+                verdictBox.textContent = verdetto;
+                statusBox.textContent = "Finito.";
+              });
+            }, 600);
+          };
+          if (!Ctor) {
+            afterListen();
+            return;
+          }
+          whenFree(function () {
+            var rec = new Ctor();
+            rec.lang = "en-GB";
+            rec.interimResults = true;
+            rec.maxAlternatives = 1;
+            var over = false;
+            rec.onresult = function (e) {
+              var s = "";
+              for (var i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
+              if (s.trim()) note("ha sentito: " + s.trim());
+            };
+            rec.onerror = function () {};
+            rec.onend = function () {
+              openRec = null;
+              if (over) return;
+              over = true;
+              note("ascolto finito");
+              afterListen();
+            };
+            try {
+              startedAt = Date.now();
+              rec.start();
+              openRec = rec;
+              note("ascolto partito");
+              setTimeout(function () {
+                try { rec.stop(); } catch (err) { /* già chiuso */ }
+                setTimeout(function () {
+                  if (!over) { over = true; afterListen(); }
+                }, 1200);
+              }, 3500);
+            } catch (err) {
+              afterListen();
+            }
+          });
+        });
+      });
+
       document.getElementById("go5").addEventListener("click", function () {
         reset(false);
         statusBox.textContent = "PARLA FORTE per 5 secondi";
@@ -587,7 +713,9 @@
                 } else {
                   verdictBox.textContent =
                     "Il microfono è aperto ma non riceve quasi nulla (massimo " + peak + "%). " +
-                    "Qualcos'altro sul telefono si è preso l'audio.";
+                    (recUsed
+                      ? "ATTENZIONE: in questa pagina è già stato fatto un ascolto, che può aver preso lui l'audio. RICARICA e tocca il 5 per primo."
+                      : "Su una pagina appena ricaricata: l'audio se lo prende qualcos'altro. Cuffie o AirPods collegate? Un'altra app che registra o una chiamata aperta?");
                   verdictBox.className = "value no";
                 }
               }

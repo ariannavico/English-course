@@ -23,6 +23,7 @@ import {
   MIC_SETTLE_MS,
 } from "./handsFree";
 import { scoreAttempt, type LineScore } from "./score";
+import { dictationHint, onPhone, readyToJudge } from "./dictation";
 import { CLEARED_AT, type DeckProgress, type ShadowDeck } from "./types";
 import styles from "./shadowing.module.css";
 
@@ -239,6 +240,47 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     },
     [order, deck.id, deck.lines.length, stopSpeaking],
   );
+
+  // ——— Repeating by dictation: the way that works on her phone ———
+  //
+  // Her iPhone gives this page silence at the lowest level there is, so the
+  // microphone road is closed there however it is driven. The keyboard's own
+  // dictation is a different machine and still open, and the scoring never
+  // cared where the words came from.
+  const device = {
+    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
+    maxTouchPoints: typeof navigator === "undefined" ? 0 : navigator.maxTouchPoints,
+  };
+  const phone = onPhone(device);
+  const [dictated, setDictated] = useState("");
+
+  // A new line deserves an empty box, never the last line's words.
+  useEffect(() => {
+    setDictated("");
+  }, [lineIndex]);
+
+  const feedbackRef = useRef<HTMLDivElement | null>(null);
+
+  function judgeDictated() {
+    const said = dictated.trim();
+    if (!readyToJudge(said)) return;
+    stopSpeaking();
+    setAttempting(false);
+    const result = scoreAttempt(line, said);
+    setScore(result);
+    setRevealed(true);
+    setProgress(shadowDeckService.recordAttempt(deck.id, lineIndex, result.accuracy));
+    // Dictating means the keyboard is up, and the verdict lands behind it.
+    // Putting it away and bringing the verdict to her is the difference
+    // between an answer and an answer she has to go looking for.
+    if (typeof document !== "undefined") {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement) focused.blur();
+    }
+    window.setTimeout(() => {
+      feedbackRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 60);
+  }
 
   function toggleMic() {
     if (listening) {
@@ -779,6 +821,29 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         </button>
       </div>
 
+      <div className={styles.dictate}>
+        <p className={styles.dictateHint}>
+          <strong>Ripeti dettando</strong>
+          <span>{dictationHint(device)}</span>
+        </p>
+        <textarea
+          className={styles.dictateBox}
+          value={dictated}
+          onChange={(e) => setDictated(e.target.value)}
+          placeholder={phone ? "🎤 poi parla…" : "quello che hai ripetuto…"}
+          rows={2}
+          aria-label="Quello che hai ripetuto"
+        />
+        <button
+          type="button"
+          className={styles.dictateGo}
+          onClick={judgeDictated}
+          disabled={!readyToJudge(dictated)}
+        >
+          Correggi quello che ho detto
+        </button>
+      </div>
+
       <button type="button" className={styles.hfStart} onClick={startHandsFree}>
         <Icon name="repeat" size={24} />
         <span>
@@ -823,7 +888,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
       )}
 
       {score && (
-        <div className={styles.feedback}>
+        <div className={styles.feedback} ref={feedbackRef}>
           <div className={`${styles.verdict} ${VERDICT[score.verdict].cls}`}>
             {VERDICT[score.verdict].label} · {Math.round(score.accuracy * 100)}%
           </div>
