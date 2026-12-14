@@ -599,3 +599,162 @@
   line-height: 1.55;
   color: var(--text);
 }
+
+/* ——— Hands-free: entered from here, then the card becomes the car view ——— */
+.hfStart {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  width: 100%;
+  margin-top: 1.1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--primary);
+  border-radius: var(--r-md);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hfStart:hover {
+  background: var(--primary);
+  color: var(--primary-contrast);
+}
+
+.hfStart strong {
+  display: block;
+  font-size: 0.95rem;
+}
+
+.hfSub {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+
+.hfHow {
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.hfHow summary {
+  cursor: pointer;
+  padding: 0.25rem 0;
+}
+
+.hfHow p {
+  margin: 0.35rem 0 0;
+  line-height: 1.6;
+}
+
+/* The car view: read at a glance, from an arm's length away. */
+.driving {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.4rem;
+  padding: 2.5rem 1rem;
+  text-align: center;
+  transition: background-color 0.3s ease;
+}
+
+/*
+ * Her turn to speak. The whole card takes the blue, so the cue reaches her at
+ * the edge of vision, without having to look straight at the screen — which is
+ * the point of the mode. The tint is the project's own token, so it stays
+ * readable in the dark theme, where a hand-written transparent blue would
+ * vanish into the background.
+ */
+.drivingSpeak {
+  background: var(--primary-soft);
+}
+
+/* A label, not the headline: the state is audible — the app is either talking
+   or waiting — while the words can only be read. */
+.drivingState {
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--primary);
+}
+
+/* The one thing she has to read, so it is the biggest thing on the screen. */
+.drivingLine {
+  margin: 0;
+  max-width: 18ch;
+  font-size: clamp(1.9rem, 8vw, 3rem);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+/* A longer line gives up some size to stay whole on one screen. */
+.drivingLineM {
+  max-width: 22ch;
+  font-size: clamp(1.5rem, 6vw, 2.2rem);
+}
+
+.drivingLineS {
+  max-width: 28ch;
+  font-size: clamp(1.2rem, 4.6vw, 1.65rem);
+  line-height: 1.35;
+}
+
+.drivingCount {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+/* The way out: findable at a glance, but it is not the thing she is here for,
+   so it stays modest. Dark theme included — the house pairing of a soft ground
+   with the strong colour as text, which a hand-written white never matched. */
+.drivingStop {
+  /* Small to the eye, but still a comfortable target for a thumb. */
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drivingHint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* The last attempt, still there at the next glance. */
+.drivingHeard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.7rem 1rem;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  max-width: 26ch;
+}
+
+.drivingPercent {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.drivingPass {
+  color: var(--success);
+}
+
+.drivingHeardText {
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}

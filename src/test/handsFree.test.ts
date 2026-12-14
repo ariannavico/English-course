@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  DEAF_AFTER,
+  PASS_MARK,
+  SPOKEN,
+  afterAttempt,
+  commandIn,
+  listeningWindowMs,
+} from "@/features/shadowing/handsFree";
+
+const LINE = "We travel abroad every summer.";
+
+describe("hands-free · il giro normale", () => {
+  it("passa alla frase dopo quando la ripetizione è buona", () => {
+    const out = afterAttempt({ line: LINE, transcript: "We travel abroad every summer", silences: 0 });
+    expect(out.then).toBe("next");
+    expect(out.say).toBe(SPOKEN.pass);
+    expect(out.accuracy).toBe(1);
+  });
+
+  it("resta sulla frase finché non supera la soglia, come chiesto", () => {
+    const out = afterAttempt({ line: LINE, transcript: "we travel", silences: 0 });
+    expect(out.then).toBe("repeat");
+    expect(out.say).toBe(SPOKEN.retry);
+    expect(out.accuracy).toBeLessThan(PASS_MARK);
+  });
+
+  it("accetta una ripetizione che arriva esattamente alla soglia", () => {
+    // Four words of five: 80%, the bar itself. Hands-free the line is heard
+    // once, often over noise, so the bar is below the screen's own "Ottimo".
+    const out = afterAttempt({ line: LINE, transcript: "We travel abroad every", silences: 0 });
+    expect(out.accuracy).toBe(0.8);
+    expect(out.then).toBe("next");
+  });
+
+  it("non si accontenta di una ripetizione solo abbozzata", () => {
+    // Three of five: 60%. The screen would call this "ci sei quasi"; the loop
+    // keeps her on the line, which is what she asked for.
+    const out = afterAttempt({ line: LINE, transcript: "we travel summer", silences: 0 });
+    expect(out.accuracy).toBeGreaterThan(0.55);
+    expect(out.accuracy).toBeLessThan(PASS_MARK);
+    expect(out.then).toBe("repeat");
+  });
+
+  it("la soglia è quella dichiarata nell'opzione", () => {
+    expect(PASS_MARK).toBe(0.8);
+  });
+});
+
+describe("hands-free · quando il microfono non sente", () => {
+  it("non conta il silenzio come un tentativo sbagliato", () => {
+    const out = afterAttempt({ line: LINE, transcript: "", silences: 0 });
+    expect(out.then).toBe("repeat");
+    expect(out.say).toBe(SPOKEN.unheard);
+    expect(out.accuracy).toBeNull();
+    expect(out.silences).toBe(1);
+  });
+
+  it("si ferma dopo qualche giro a vuoto invece di lasciarla parlare al nulla", () => {
+    const out = afterAttempt({ line: LINE, transcript: "", silences: DEAF_AFTER - 1 });
+    expect(out.then).toBe("stop");
+    expect(out.say).toBe(SPOKEN.deaf);
+  });
+
+  it("azzera il conto appena sente qualcosa", () => {
+    const out = afterAttempt({ line: LINE, transcript: "we travel", silences: 2 });
+    expect(out.silences).toBe(0);
+  });
+});
+
+describe("hands-free · i comandi a voce", () => {
+  it("salta la frase se dice next", () => {
+    const out = afterAttempt({ line: LINE, transcript: "next", silences: 0 });
+    expect(out.then).toBe("next");
+    expect(out.say).toBe(SPOKEN.skipped);
+  });
+
+  it("chiude il giro se dice stop", () => {
+    expect(afterAttempt({ line: LINE, transcript: "stop", silences: 0 }).then).toBe("stop");
+  });
+
+  it("riconosce le varianti", () => {
+    expect(commandIn("skip", LINE)).toBe("next");
+    expect(commandIn("go on", LINE)).toBe("next");
+    expect(commandIn("Enough!", LINE)).toBe("stop");
+  });
+
+  it("non scambia per comando una frase ripetuta", () => {
+    expect(commandIn("We travel abroad every summer", LINE)).toBeNull();
+    expect(commandIn("I want to stop at the next station", LINE)).toBeNull();
+  });
+
+  it("non prende per comando una parola che è nella frase da dire", () => {
+    // Here "stop" is the exercise, not an instruction.
+    const line = "Stop at the corner.";
+    expect(commandIn("stop", line)).toBeNull();
+    expect(afterAttempt({ line, transcript: "stop", silences: 0 }).then).toBe("repeat");
+  });
+
+  it("il comando vince sulla soglia, così non resta mai bloccata", () => {
+    // The way out of a line she cannot say is her own voice.
+    const out = afterAttempt({ line: LINE, transcript: "skip", silences: 0 });
+    expect(out.then).toBe("next");
+  });
+});
+
+describe("hands-free · quanto tiene aperto il microfono", () => {
+  it("dà più tempo a una frase più lunga", () => {
+    const short = listeningWindowMs("Hello there.");
+    const long = listeningWindowMs(
+      "If in rush-hour traffic, you can remain perfectly calm, then you are probably a dog.",
+    );
+    expect(long).toBeGreaterThan(short);
+  });
+
+  it("non scende mai sotto qualche secondo", () => {
+    expect(listeningWindowMs("Go.")).toBeGreaterThanOrEqual(4000);
+    expect(listeningWindowMs("")).toBeGreaterThanOrEqual(4000);
+  });
+
+  it("resta ragionevole su una frase da un fiato", () => {
+    // About a dozen words: enough to say it unhurried, not a minute of silence.
+    const window = listeningWindowMs("We travel abroad every summer and we always come back late.");
+    expect(window).toBeGreaterThan(5000);
+    expect(window).toBeLessThan(15000);
+  });
+});
+
+describe("hands-free · frasi corte che restano separate", () => {
+  it("una frase intera e corta non si fonde con quella dopo", async () => {
+    const { segment } = await import("@/features/shadowing/segment");
+    // Three lines to repeat, not two: each is a whole sentence of its own.
+    expect(segment("One.\nTwo.\nThree.")).toEqual(["One.", "Two.", "Three."]);
+  });
+})

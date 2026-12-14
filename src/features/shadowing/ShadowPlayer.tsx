@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Icon, ProgressBar, type IconName } from "@/components/ui";
 import { AudioDiagnostics } from "./AudioDiagnostics";
 import {
@@ -11,6 +11,13 @@ import {
 } from "@/services/translation/TranslationService";
 import { useSpeech } from "@/hooks/useSpeech";
 import { clearedCount, deckPercent, shadowDeckService, weakLines } from "./decks";
+import {
+  PASS_MARK,
+  SPOKEN,
+  afterAttempt,
+  keepAwake,
+  listeningWindowMs,
+} from "./handsFree";
 import { scoreAttempt, type LineScore } from "./score";
 import { CLEARED_AT, type DeckProgress, type ShadowDeck } from "./types";
 import styles from "./shadowing.module.css";
@@ -93,6 +100,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     listening,
     transcript,
     finalTranscript,
+    settled,
     startListening,
     stopListening,
   } = useSpeech();
@@ -239,6 +247,172 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     }
   }
 
+  // ——— Hands-free: the whole loop with nothing to tap and nothing to read ———
+
+  type Phase = "off" | "say" | "listen" | "judge";
+  const [phase, setPhase] = useState<Phase>("off");
+  // Bumped to re-enter a phase for the same line, so a retry starts afresh.
+  const [turn, setTurn] = useState(0);
+  const [spoken, setSpoken] = useState("");
+  /**
+   * The last attempt judged, kept across the move to the next line: at the
+   * hands busy she cannot watch the moment it happens, so it has to still be
+   * there at the next glance.
+   */
+  const [lastAttempt, setLastAttempt] = useState<{ percent: number; heard: string } | null>(null);
+  const silences = useRef(0);
+  const timer = useRef<number | null>(null);
+  const wakeLock = useRef<{ release: () => void } | null>(null);
+  // The settle count when this round of listening began. Recognition hands over
+  // what it heard a moment after it closes, so the loop waits for this to move
+  // rather than for the microphone to go quiet.
+  const settledAtStart = useRef(0);
+  const backstop = useRef<number | null>(null);
+
+  // The loop reads these rather than closing over them, so a step that starts
+  // now still acts on where we are when it finishes.
+  const lineRef = useRef(line);
+  lineRef.current = line;
+  const positionRef = useRef(position);
+  positionRef.current = position;
+  const heardRef = useRef(finalTranscript);
+  heardRef.current = finalTranscript;
+  const rateRef = useRef(rateIndex);
+  rateRef.current = rateIndex;
+  const settledRef = useRef(settled);
+  settledRef.current = settled;
+
+  const clearTimer = useCallback(() => {
+    if (timer.current != null) window.clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+
+  const stopHandsFree = useCallback(() => {
+    clearTimer();
+    setPhase("off");
+    setSpoken("");
+    stopListening();
+    stopSpeaking();
+    wakeLock.current?.release();
+    wakeLock.current = null;
+  }, [clearTimer, stopListening, stopSpeaking]);
+
+  const startHandsFree = useCallback(() => {
+    silences.current = 0;
+    setScore(null);
+    setLastAttempt(null);
+    setAttempting(false);
+    void keepAwake().then((lock) => {
+      wakeLock.current = lock;
+    });
+    setTurn((t) => t + 1);
+    setPhase("say");
+  }, []);
+
+  /** Say this line again from the top (a retry, or the next line). */
+  const sayAgain = useCallback(() => {
+    setTurn((t) => t + 1);
+    setPhase("say");
+  }, []);
+
+  /**
+   * Leave this line. The end of the deck is announced rather than shown: she
+   * is driving, and silence would leave her waiting for a line that never comes.
+   */
+  const moveOn = useCallback(() => {
+    if (positionRef.current + 1 >= order.length) {
+      setSpoken(SPOKEN.finished);
+      speak(SPOKEN.finished, { rate: 1, onEnd: stopHandsFree });
+      goTo(order.length);
+      return;
+    }
+    goTo(positionRef.current + 1);
+    sayAgain();
+  }, [order.length, goTo, speak, stopHandsFree, sayAgain]);
+
+  /** Say the line, then open the microphone for the answer. */
+  useEffect(() => {
+    if (phase !== "say") return;
+    setSpoken(lineRef.current);
+    speak(lineRef.current, {
+      rate: RATES[rateRef.current],
+      onEnd: () => setPhase("listen"),
+    });
+  }, [phase, turn, speak]);
+
+  /** Listen for one window's worth, then close the microphone ourselves. */
+  useEffect(() => {
+    if (phase !== "listen") return;
+    settledAtStart.current = settledRef.current;
+    // Never record the app's own voice.
+    stopSpeaking();
+    if (!canListen) {
+      // No recognition here (an iPhone, say): leave a gap to repeat into, then
+      // carry on. Nothing can be judged, so nothing keeps her on a line.
+      timer.current = window.setTimeout(moveOn, listeningWindowMs(lineRef.current));
+      return clearTimer;
+    }
+    startListening();
+    timer.current = window.setTimeout(() => {
+      stopListening();
+      // If recognition never reports back at all, judge anyway rather than
+      // leaving her talking into a loop that has quietly stalled.
+      backstop.current = window.setTimeout(() => setPhase("judge"), 2500);
+    }, listeningWindowMs(lineRef.current));
+    return () => {
+      clearTimer();
+      if (backstop.current != null) window.clearTimeout(backstop.current);
+      backstop.current = null;
+    };
+  }, [phase, turn, canListen, startListening, stopListening, stopSpeaking, clearTimer, moveOn]);
+
+  /** Recognition has handed over what it heard: now it can be judged. */
+  useEffect(() => {
+    if (phase !== "listen" || !canListen) return;
+    if (settled === settledAtStart.current) return; // nothing reported yet
+    clearTimer();
+    if (backstop.current != null) window.clearTimeout(backstop.current);
+    backstop.current = null;
+    setPhase("judge");
+  }, [phase, settled, canListen, clearTimer]);
+
+  /** Say how it went, then either stay on this line or move on. */
+  useEffect(() => {
+    if (phase !== "judge") return;
+
+    const said = heardRef.current;
+    const outcome = afterAttempt({
+      line: lineRef.current,
+      transcript: said,
+      silences: silences.current,
+    });
+    silences.current = outcome.silences;
+
+    if (outcome.accuracy != null) {
+      const result = scoreAttempt(lineRef.current, said);
+      setScore(result);
+      setRevealed(true);
+      setLastAttempt({ percent: Math.round(result.accuracy * 100), heard: said });
+      setProgress(shadowDeckService.recordAttempt(deck.id, order[positionRef.current], result.accuracy));
+    }
+
+    const carryOn = () => {
+      if (outcome.then === "stop") stopHandsFree();
+      else if (outcome.then === "next") moveOn();
+      else sayAgain(); // stay on this line, as she asked
+    };
+
+    if (!outcome.say) {
+      carryOn();
+      return;
+    }
+    setSpoken(outcome.say);
+    speak(outcome.say, { rate: 1, onEnd: carryOn });
+  }, [phase, speak, stopHandsFree, moveOn, sayAgain, order, deck.id]);
+
+  /** Leaving the page, or the deck, must not leave a microphone open. */
+  useEffect(() => stopHandsFree, [stopHandsFree]);
+
   /** Re-run only the lines that are still shaky, weakest first. */
   function practiseWeak() {
     stopSpeaking();
@@ -315,6 +489,53 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
 
   const showText = !hideText || revealed;
   const best = progress.best[lineIndex] ?? 0;
+
+  if (phase !== "off") {
+    const shown = spoken || line;
+    // Long lines step down a size or two, so the whole thing is always on
+    // screen at once: scrolling needs a hand, which is the whole point here.
+    const lineSize =
+      shown.length > 80 ? styles.drivingLineS : shown.length > 40 ? styles.drivingLineM : "";
+    return (
+      <div
+        className={`${styles.player} ${styles.driving} ${
+          phase === "listen" ? styles.drivingSpeak : ""
+        }`}
+      >
+        <span className={styles.drivingState} aria-live="polite">
+          {phase === "say" && "Ascolta"}
+          {phase === "listen" && (canListen ? "Parla ora" : "Ripeti ad alta voce")}
+          {phase === "judge" && "Controllo"}
+        </span>
+        <p className={`${styles.drivingLine} ${lineSize}`}>{shown}</p>
+        <span className={styles.drivingCount}>
+          frase {position + 1} di {order.length}
+        </span>
+
+        {lastAttempt && (
+          <div className={styles.drivingHeard}>
+            <span
+              className={`${styles.drivingPercent} ${
+                lastAttempt.percent >= Math.round(PASS_MARK * 100) ? styles.drivingPass : ""
+              }`}
+            >
+              {lastAttempt.percent}%
+            </span>
+            <span className={styles.drivingHeardText}>
+              {lastAttempt.heard ? `“${lastAttempt.heard}”` : "non ho sentito nulla"}
+            </span>
+          </div>
+        )}
+
+        <button type="button" className={styles.drivingStop} onClick={stopHandsFree}>
+          Torna ai comandi
+        </button>
+        <span className={styles.drivingHint}>
+          Di' <em>next</em> per saltare, <em>stop</em> per chiudere
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.player}>
@@ -479,6 +700,24 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           <Icon name="forward" size={15} />
         </button>
       </div>
+
+      <button type="button" className={styles.hfStart} onClick={startHandsFree}>
+        <Icon name="repeat" size={24} />
+        <span>
+          <strong>Mani libere</strong>
+          <span className={styles.hfSub}>quando non vuoi toccare i pulsanti</span>
+        </span>
+      </button>
+
+      <details className={styles.hfHow}>
+        <summary>Come funziona</summary>
+        <p>
+          L'app dice la frase, ti ascolta, ti risponde a voce e va avanti da sé: non devi
+          toccare né guardare lo schermo. Resta sulla stessa frase finché non la ripeti
+          abbastanza bene — soglia {Math.round(PASS_MARK * 100)}%. Per passare oltre di'{" "}
+          <em>next</em>; per chiudere, <em>stop</em>.
+        </p>
+      </details>
 
       {audioStalled && (
         <div className={styles.warnBox}>

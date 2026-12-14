@@ -255,8 +255,10 @@ export function segment(text: string, options: SegmentOptions = {}): string[] {
       merged.push(chunk);
     }
   }
-  // A leading fragment has no previous line to join, so pull the next one up.
-  if (merged.length > 1 && merged[0].length < minChars) {
+  // A leading fragment has no previous line to join, so pull the next one up —
+  // unless it is already a whole sentence, which stands on its own like any
+  // other short utterance.
+  if (merged.length > 1 && merged[0].length < minChars && !FINISHED.test(merged[0])) {
     merged.splice(0, 2, `${merged[0]} ${merged[1]}`);
   }
   return merged.filter((c) => /[a-z]/i.test(c));

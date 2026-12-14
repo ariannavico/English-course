@@ -11,6 +11,12 @@ export function useSpeech() {
   const [transcript, setTranscript] = useState("");
   // What the learner actually said, complete — only this is worth judging.
   const [finalTranscript, setFinalTranscript] = useState("");
+  /**
+   * Bumped each time a round of listening settles. Recognition reports what it
+   * heard a moment AFTER it closes, so "listening has stopped" is too early to
+   * judge by: wait for this to move instead.
+   */
+  const [settled, setSettled] = useState(0);
   /** True from the moment a line actually starts coming out until it ends. */
   const [speaking, setSpeaking] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -78,7 +84,10 @@ export function useSpeech() {
     setFinalTranscript("");
     const handle = speechService.listen({
       onResult: (t) => setTranscript(t),
-      onSettled: (t) => setFinalTranscript(t),
+      onSettled: (t) => {
+        setFinalTranscript(t);
+        setSettled((n) => n + 1);
+      },
       onEnd: () => {
         handleRef.current = null;
         setListening(false);
@@ -111,6 +120,7 @@ export function useSpeech() {
     listening,
     transcript,
     finalTranscript,
+    settled,
     startListening,
     stopListening,
   };
