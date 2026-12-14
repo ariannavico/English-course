@@ -176,17 +176,29 @@
         whenFree(function () { listenNow(Ctor); });
       }
 
-      function listenNow(Ctor) {
+      var retried = 0;
+      var sessionId = 0;
+
+      function listenNow(Ctor, isRetry) {
+        if (!isRetry) retried = 0;
+        // Each session owns its own verdict. The session we close to make room
+        // reports "aborted" as it goes, and writing that into shared state
+        // pinned the dead session's failure on the live one — the very mistake
+        // this page exists to catch in the app.
+        var mySession = ++sessionId;
+        var mine = function () { return sessionId === mySession; };
         // Started straight from the tap, which is the friendliest case there is:
         // if even this fails, nothing the app does would have worked either.
         var rec = new Ctor();
         rec.lang = "en-GB";
         rec.interimResults = true;
         rec.onstart = function () {
+          if (!mine()) return;
           statusBox.textContent = "PARLA ORA";
           note("partito");
         };
         rec.onaudiostart = function () {
+          if (!mine()) return;
           // The difference that matters: a microphone opened onto a dead audio
           // route never reports this, however long she talks.
           gotSound = true;
@@ -194,8 +206,9 @@
           soundBox.className = "value yes";
           note("microfono aperto");
         };
-        rec.onspeechstart = function () { note("voce rilevata"); };
+        rec.onspeechstart = function () { if (mine()) note("voce rilevata"); };
         rec.onresult = function (e) {
+          if (!mine()) return;
           var t = "";
           for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
           if (t) gotWords = true;
@@ -206,18 +219,31 @@
           note("risultato");
         };
         rec.onerror = function (e) {
+          if (!mine()) return;
           failedWith = (e && e.error) || "sconosciuto";
           errorBox.textContent = failedWith;
           errorBox.className = "value no";
           note("errore");
         };
         rec.onend = function () {
+          released();
+          if (!mine()) return;
           note("finito");
-          // The verdict below already says what happened; the status must not
-          // contradict it by blaming her silence for a refused microphone.
+          // An abort that heard nothing is worth one more go: the engine may
+          // simply not have been ready, and trying again is what she would do
+          // by hand anyway.
+          if (failedWith === "aborted" && !gotWords && retried < 1) {
+            retried += 1;
+            note("riprovo");
+            statusBox.textContent = "Riprovo…";
+            failedWith = null;
+            setTimeout(function () {
+              whenFree(function () { listenNow(Ctor, true); });
+            }, 700);
+            return;
+          }
           if (!gotWords) statusBox.textContent = failedWith ? "Microfono bloccato." : "Non ha capito niente.";
           verdict();
-          released();
         };
         try {
           rec.start();
@@ -284,7 +310,7 @@
         // A refusal explains itself, and saying "no sound" over the top of it
         // would send her looking for a fault that isn't there.
         if (!gotWords && failedWith) {
-          verdictBox.textContent = explain(failedWith);
+          verdictBox.textContent = explain(failedWith) + "  [" + log.join(" → ") + "]";
           verdictBox.className = "value no";
           return;
         }
@@ -299,7 +325,9 @@
             ? "NIENTE SUONO dopo la voce: è la voce che assorda il microfono."
             : "NIENTE SUONO: il microfono si apre sul vuoto anche senza voce.";
         }
-        verdictBox.textContent = text;
+        // On a failure the sequence of events is the evidence, so it belongs
+        // in the box she can photograph, not folded away under "Dettagli".
+        verdictBox.textContent = gotWords ? text : text + "  [" + log.join(" → ") + "]";
         verdictBox.className = "value " + (gotWords ? "yes" : "no");
       }
 
