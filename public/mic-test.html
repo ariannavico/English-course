@@ -553,20 +553,51 @@
       // Peak volume over `ms`, straight from the microphone, with no
       // recognition anywhere near it. Her run returned 0% while she shouted,
       // which is why this now stands on its own and is used twice.
+      // ONE context for the whole page, woken INSIDE the tap.
+      //
+      // This is where yesterday's 0% almost certainly came from: a context
+      // built after the microphone answered is built outside her tap, and iOS
+      // starts such a context SUSPENDED — a suspended context feeds the meter
+      // nothing but silence, however loudly she shouts. It must also be woken
+      // a second time once capture is connected, because taking the microphone
+      // can suspend it again, and the meter must be connected through to an
+      // output or the graph is never pulled. All three are done here now.
+      var sharedCtx = null;
+
+      /** Call this FIRST THING in a tap handler, before anything asynchronous. */
+      function wakeAudio() {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!sharedCtx) sharedCtx = new Ctx();
+        if (sharedCtx.state === "suspended" && sharedCtx.resume) sharedCtx.resume();
+        return sharedCtx;
+      }
+
       function measureLevel(ms, label, done) {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        var ctx = sharedCtx;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !ctx) {
           done(-1);
           return;
         }
+        note(label + ": contesto " + ctx.state);
         navigator.mediaDevices
-          .getUserMedia({ audio: true })
+          .getUserMedia({
+            // Reported to rescue a collapsed input level on iOS, and we are
+            // measuring her voice, not holding a phone call.
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+          })
           .then(function (stream) {
-            var Ctx = window.AudioContext || window.webkitAudioContext;
-            var ctx = new Ctx();
-            if (ctx.resume) ctx.resume();
+            // Capture can suspend the context as it takes the audio session.
+            if (ctx.state === "suspended" && ctx.resume) ctx.resume();
             var an = ctx.createAnalyser();
             an.fftSize = 512;
+            var silent = ctx.createGain();
+            silent.gain.value = 0;
             ctx.createMediaStreamSource(stream).connect(an);
+            // Connected through to the output, silently: a graph that ends at
+            // the analyser can simply never be pulled, and reads zeros.
+            an.connect(silent);
+            silent.connect(ctx.destination);
             var buf = new Uint8Array(an.fftSize);
             var peak = 0;
             var from = Date.now();
@@ -579,12 +610,13 @@
               }
               var level = Math.round((loudest / 128) * 100);
               if (level > peak) peak = level;
-              statusBox.textContent = label + " — volume " + level + "% (massimo " + peak + "%)";
+              statusBox.textContent =
+                label + " — volume " + level + "% (massimo " + peak + "%) · " + ctx.state;
               if (Date.now() - from > ms) {
                 clearInterval(timer);
                 stream.getTracks().forEach(function (tr) { tr.stop(); });
-                if (ctx.close) ctx.close();
-                note(label + ": massimo " + peak + "%");
+                try { an.disconnect(); silent.disconnect(); } catch (e) { /* già staccato */ }
+                note(label + ": massimo " + peak + "%, contesto " + ctx.state);
                 done(peak);
               }
             }, 100);
@@ -596,6 +628,7 @@
       // already deaf, or does OUR recognition deafen it? This measures her
       // voice, runs one listen, and measures again. Two numbers, one answer.
       document.getElementById("go10").addEventListener("click", function () {
+        wakeAudio(); // inside the tap, before anything else
         var Ctor = recogniser();
         reset(false);
         measureLevel(4000, "PARLA FORTE (prima)", function (before) {
@@ -667,65 +700,42 @@
       });
 
       document.getElementById("go5").addEventListener("click", function () {
+        var ctx = wakeAudio(); // FIRST, inside the tap: this is the whole fix
         reset(false);
         statusBox.textContent = "PARLA FORTE per 5 secondi";
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (!ctx) {
           verdictBox.textContent = "Questo Safari non offre la misura del suono.";
           verdictBox.className = "value no";
           return;
         }
-        note("chiedo il microfono");
-        navigator.mediaDevices
-          .getUserMedia({ audio: true })
-          .then(function (stream) {
-            note("microfono dato");
-            var Ctx = window.AudioContext || window.webkitAudioContext;
-            var ctx = new Ctx();
-            // iOS hands back a suspended context until something resumes it.
-            if (ctx.resume) ctx.resume();
-            var src = ctx.createMediaStreamSource(stream);
-            var an = ctx.createAnalyser();
-            an.fftSize = 512;
-            src.connect(an);
-            var buf = new Uint8Array(an.fftSize);
-            var peak = 0;
-            var started = Date.now();
-            var timer = setInterval(function () {
-              an.getByteTimeDomainData(buf);
-              var loudest = 0;
-              for (var i = 0; i < buf.length; i++) {
-                var d = Math.abs(buf[i] - 128);
-                if (d > loudest) loudest = d;
-              }
-              var level = Math.round((loudest / 128) * 100);
-              if (level > peak) peak = level;
-              statusBox.textContent = "Volume ora: " + level + "%  (massimo " + peak + "%)";
-              if (Date.now() - started > 5000) {
-                clearInterval(timer);
-                stream.getTracks().forEach(function (tr) { tr.stop(); });
-                if (ctx.close) ctx.close();
-                note("misura finita, massimo " + peak + "%");
-                if (peak > 15) {
-                  verdictBox.textContent =
-                    "La tua voce ARRIVA al microfono (massimo " + peak + "%). " +
-                    "Quindi il guasto è nel riconoscimento, non nel microfono.";
-                  verdictBox.className = "value yes";
-                } else {
-                  verdictBox.textContent =
-                    "Il microfono è aperto ma non riceve quasi nulla (massimo " + peak + "%). " +
-                    (recUsed
-                      ? "ATTENZIONE: in questa pagina è già stato fatto un ascolto, che può aver preso lui l'audio. RICARICA e tocca il 5 per primo."
-                      : "Su una pagina appena ricaricata: l'audio se lo prende qualcos'altro. Cuffie o AirPods collegate? Un'altra app che registra o una chiamata aperta?");
-                  verdictBox.className = "value no";
-                }
-              }
-            }, 100);
-          })
-          .catch(function (e) {
-            note("microfono negato");
-            verdictBox.textContent = "Il microfono è stato negato: " + (e && e.name ? e.name : "errore");
+        measureLevel(5000, "PARLA FORTE", function (peak) {
+          if (peak === -1) {
+            verdictBox.textContent = "Questo Safari non offre la misura del suono.";
             verdictBox.className = "value no";
-          });
+            return;
+          }
+          if (peak === -2) {
+            verdictBox.textContent = "Il microfono è stato negato.";
+            verdictBox.className = "value no";
+            return;
+          }
+          if (peak > 15) {
+            gotSound = true;
+            sound.textContent = "sì";
+            sound.className = "value yes";
+            verdictBox.textContent =
+              "La tua voce ARRIVA al microfono (massimo " + peak + "%). " +
+              "Quindi il guasto è nel riconoscimento, non nel microfono.";
+            verdictBox.className = "value yes";
+            return;
+          }
+          verdictBox.textContent =
+            "Il microfono è aperto ma non riceve quasi nulla (massimo " + peak + "%). " +
+            (recUsed
+              ? "ATTENZIONE: in questa pagina è già stato fatto un ascolto, che può aver preso lui l'audio. RICARICA e tocca il 5 per primo."
+              : "Su una pagina appena ricaricata: l'audio se lo prende qualcos'altro. Cuffie o AirPods collegate? Un'altra app che registra o una chiamata aperta?");
+          verdictBox.className = "value no";
+        });
       });
 
       // Safari leans on Apple's own dictation, which is per-language. If the
