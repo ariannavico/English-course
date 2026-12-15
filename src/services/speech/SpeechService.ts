@@ -50,6 +50,18 @@ const AFTER_CANCEL_DELAY_MS = 150;
 const VOICES_TIMEOUT_MS = 1000;
 
 /** Chrome stops mid-sentence after ~15s unless the engine is nudged. */
+/**
+ * How long to leave the microphone alone after the voice stops.
+ *
+ * WebKit 321436: on iOS, recognition started after the page has played audio
+ * goes silent — no result, no error, no end. The reports around it fit: the
+ * spoken voice holds the audio session for about a second after it finishes,
+ * and recognition does not always hand the session back when it stops. Our
+ * trainer says the line and then listens, which is exactly that sequence, and
+ * it has failed her after the first line every single time.
+ */
+const SPEECH_SETTLE_MS = 900;
+
 /** How long to wait for a closing session to report that it has let go. */
 const RECOGNITION_RELEASE_MS = 1500;
 
@@ -83,6 +95,8 @@ export class SpeechService {
   private recOpen: RecognitionHandle | null = null;
   /** A start that is waiting for the microphone to come free. */
   private recWaiting: (() => void) | null = null;
+  /** No microphone before this moment: the voice has only just stopped. */
+  private recQuietUntil = 0;
 
   /** A queued start, cancelled if another line is asked for first. */
   private pendingStart: ReturnType<typeof setTimeout> | null = null;
@@ -192,6 +206,15 @@ export class SpeechService {
       return;
     }
 
+    // Speaking over an open microphone is what silences recognition for the
+    // rest of the run, so the microphone is closed here, by us, before a word
+    // is said — rather than left to be run over.
+    const openMic = this.recOpen;
+    if (openMic) {
+      this.recOpen = null;
+      openMic.stop();
+    }
+
     // Drop anything already queued up by us, then clear the engine.
     this.userPaused = false;
     this.cancelPendingStart();
@@ -245,6 +268,9 @@ export class SpeechService {
       this.clearWatchdog();
       this.stopKeepalive();
       this.current = null;
+      // The voice has stopped, but the phone has not finished with the audio
+      // yet. Opening the microphone inside that moment is the failure itself.
+      if (this.onApplePhone()) this.recQuietUntil = Date.now() + SPEECH_SETTLE_MS;
       opts.onEnd?.();
     };
     u.onstart = () => {
@@ -541,7 +567,7 @@ export class SpeechService {
       }
     };
 
-    this.startWhenFree(begin);
+    this.startWhenSettled(begin);
 
     return {
       stop: () => {
@@ -588,8 +614,34 @@ export class SpeechService {
     const go = this.recWaiting;
     if (go) {
       this.recWaiting = null;
-      go();
+      this.runWhenSettled(go);
     }
+  }
+
+  /**
+   * Hold anything that wants the microphone until the voice is done and the
+   * phone has settled after it. Waiting while it still speaks matters as much
+   * as waiting after: both are the same audio session.
+   */
+  private runWhenSettled(go: () => void, tries = 0): void {
+    // Only her phone waits. The desktop has never had this fault, and some
+    // engines there leave "speaking" set long after they have gone quiet,
+    // which would turn a cure into a stutter on the machine that works.
+    const speaking = this.onApplePhone() && (this.synth?.speaking || this.synth?.pending);
+    if (speaking && tries < 40) {
+      window.setTimeout(() => this.runWhenSettled(go, tries + 1), 200);
+      return;
+    }
+    const wait = this.recQuietUntil - Date.now();
+    if (wait > 0) {
+      window.setTimeout(go, wait);
+      return;
+    }
+    go();
+  }
+
+  private startWhenSettled(go: () => void): void {
+    this.runWhenSettled(() => this.startWhenFree(go));
   }
 }
 

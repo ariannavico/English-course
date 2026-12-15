@@ -665,3 +665,86 @@ describe("SpeechService — handing the microphone over, not snatching it", () =
     expect(StubbornRecognition.last).toBe(first);
   });
 });
+
+describe("SpeechService — not speaking over the microphone, nor rushing it after", () => {
+  beforeEach(() => {
+    StubbornRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("navigator", { userAgent: "iPhone", maxTouchPoints: 5 });
+  });
+
+  it("closes the microphone before saying a word", () => {
+    const synth = new StuckSynth();
+    vi.stubGlobal("speechSynthesis", synth);
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const open = StubbornRecognition.last;
+    expect(open?.stopped).toBe(false);
+    service.speak("hello");
+    // Speaking over an open microphone is the fault itself.
+    expect(open?.stopped).toBe(true);
+  });
+
+  it("leaves the phone a moment after the voice stops, before listening again", () => {
+    vi.useFakeTimers();
+    try {
+      const synth = new StuckSynth();
+      vi.stubGlobal("speechSynthesis", synth);
+      const service = new SpeechService();
+      let ended = false;
+      service.speak("hello", { onEnd: () => (ended = true) });
+      vi.advanceTimersByTime(1); // the engine is handed the line a tick later
+      synth.speaking = false;
+      synth.spoken[0].onend?.(EVENT);
+      expect(ended).toBe(true);
+      StubbornRecognition.last = null;
+      service.listen({ onResult: () => {} });
+      // Opening it inside that moment is what goes silent for the rest of the run.
+      expect(StubbornRecognition.last).toBeNull();
+      vi.advanceTimersByTime(1000);
+      expect(StubbornRecognition.last).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("makes a desktop wait for nothing, since nothing there is broken", () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh)", maxTouchPoints: 0 });
+      const synth = new StuckSynth();
+      vi.stubGlobal("speechSynthesis", synth);
+      const service = new SpeechService();
+      service.speak("hello");
+      vi.advanceTimersByTime(1);
+      synth.speaking = false;
+      synth.spoken[0].onend?.(EVENT);
+      StubbornRecognition.last = null;
+      service.listen({ onResult: () => {} });
+      expect(StubbornRecognition.last).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("will not open the microphone while the voice is still going", () => {
+    vi.useFakeTimers();
+    try {
+      const synth = new StuckSynth();
+      vi.stubGlobal("speechSynthesis", synth);
+      const service = new SpeechService();
+      service.speak("a long line to read aloud");
+      synth.speaking = true;
+      StubbornRecognition.last = null;
+      service.listen({ onResult: () => {} });
+      vi.advanceTimersByTime(400);
+      expect(StubbornRecognition.last).toBeNull();
+      synth.speaking = false;
+      vi.advanceTimersByTime(1500);
+      expect(StubbornRecognition.last).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
