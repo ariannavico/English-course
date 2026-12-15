@@ -597,11 +597,15 @@ class StubbornRecognition {
   onerror: ((e: { error: string }) => void) | null = null;
   onaudiostart: (() => void) | null = null;
   stopped = false;
+  /** How many times it was asked to listen: a reused one is still a new turn. */
+  starts = 0;
 
   constructor() {
     StubbornRecognition.last = this;
   }
-  start() {}
+  start() {
+    this.starts += 1;
+  }
   stop() {
     this.stopped = true;
   }
@@ -633,10 +637,13 @@ describe("SpeechService — handing the microphone over, not snatching it", () =
     const service = new SpeechService();
     service.listen({ onResult: () => {} });
     const first = StubbornRecognition.last;
+    expect(first?.starts).toBe(1);
     service.listen({ onResult: () => {} });
+    // Still the one recogniser her phone answers, so the turn is counted by
+    // the asking, not by a new object.
+    expect(first?.starts).toBe(1);
     first?.letGo();
-    expect(StubbornRecognition.last).not.toBe(first);
-    expect(StubbornRecognition.last).not.toBeNull();
+    expect(StubbornRecognition.last?.starts).toBe(2);
   });
 
   it("goes ahead anyway if the engine never admits it, rather than stranding her", () => {
@@ -646,9 +653,9 @@ describe("SpeechService — handing the microphone over, not snatching it", () =
       service.listen({ onResult: () => {} });
       const first = StubbornRecognition.last;
       service.listen({ onResult: () => {} });
-      expect(StubbornRecognition.last).toBe(first);
+      expect(first?.starts).toBe(1);
       vi.advanceTimersByTime(1600);
-      expect(StubbornRecognition.last).not.toBe(first);
+      expect(StubbornRecognition.last?.starts).toBe(2);
     } finally {
       vi.useRealTimers();
     }
@@ -746,5 +753,49 @@ describe("SpeechService — not speaking over the microphone, nor rushing it aft
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("SpeechService — one recogniser on the phone, which is what it answers", () => {
+  beforeEach(() => {
+    StubbornRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("speechSynthesis", new StuckSynth());
+  });
+
+  it("keeps the same one across turns on her iPhone", () => {
+    vi.stubGlobal("navigator", { userAgent: "iPhone", maxTouchPoints: 5 });
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = StubbornRecognition.last;
+    first?.letGo();
+    service.listen({ onResult: () => {} });
+    // Building a new one per line is the thing her phone does not answer.
+    expect(StubbornRecognition.last).toBe(first);
+  });
+
+  it("still builds a fresh one on a desktop, which has never had the fault", () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh)", maxTouchPoints: 0 });
+    const service = new SpeechService();
+    service.listen({ onResult: () => {} });
+    const first = StubbornRecognition.last;
+    first?.letGo();
+    service.listen({ onResult: () => {} });
+    expect(StubbornRecognition.last).not.toBe(first);
+  });
+
+  it("gives the reused one this turn's ears, not the last turn's", () => {
+    vi.stubGlobal("navigator", { userAgent: "iPhone", maxTouchPoints: 5 });
+    const service = new SpeechService();
+    const older: string[] = [];
+    const newer: string[] = [];
+    service.listen({ onResult: (text) => older.push(text) });
+    const rec = StubbornRecognition.last;
+    rec?.letGo();
+    service.listen({ onResult: (text) => newer.push(text) });
+    rec?.onresult?.({ results: [Object.assign([{ transcript: "hello" }], { isFinal: true })] });
+    expect(newer).toEqual(["hello"]);
+    expect(older).toEqual([]);
   });
 });

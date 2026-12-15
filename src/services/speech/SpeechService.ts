@@ -97,6 +97,16 @@ export class SpeechService {
   private recWaiting: (() => void) | null = null;
   /** No microphone before this moment: the voice has only just stopped. */
   private recQuietUntil = 0;
+  /**
+   * The one recogniser her phone will answer, kept for the whole visit.
+   *
+   * Measured on her iPhone, not reasoned: five listens reusing one recogniser
+   * were heard, and five listens each building a fresh one were not — which
+   * is what the trainer did, once per line, and why it heard her first
+   * sentence and then nothing all day. The blogs say the opposite; her phone
+   * outranks them.
+   */
+  private recShared: SpeechRecognitionLike | null = null;
 
   /** A queued start, cancelled if another line is asked for first. */
   private pendingStart: ReturnType<typeof setTimeout> | null = null;
@@ -496,7 +506,14 @@ export class SpeechService {
 
     const begin = (): void => {
       if (abandoned || !mine()) return;
-      rec = new Ctor();
+      // One recogniser on her phone, a fresh one everywhere else: the desktop
+      // has never had this fault and keeps the behaviour it has always had.
+      if (this.onApplePhone()) {
+        this.recShared = this.recShared ?? new Ctor();
+        rec = this.recShared;
+      } else {
+        rec = new Ctor();
+      }
       this.recSessions += 1;
       rec.lang = "en-GB";
     rec.interimResults = true;
