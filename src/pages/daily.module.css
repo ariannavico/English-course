@@ -207,3 +207,27 @@
   font-size: 13px;
   color: var(--muted, #6b7785);
 }
+
+/* Two verdicts side by side: studied it now, or knew it already. */
+.verdicts {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.verdicts .learn,
+.verdicts .unlearn {
+  margin-top: 0;
+  flex: 1;
+}
+
+.knewIt {
+  flex: none;
+  padding: 12px 14px;
+  font: inherit;
+  color: var(--muted, #52606d);
+  background: #fff;
+  border: 1px solid var(--line, #d8dee9);
+  border-radius: 10px;
+  cursor: pointer;
+}

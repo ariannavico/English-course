@@ -159,6 +159,39 @@ export function wordPool(): DailyWord[] {
   return out;
 }
 
+/**
+ * The day's candidates for one kind, in the order they will be offered: the
+ * everyday ones first, then the rest of the reference, both settled by the
+ * date so the order holds all day.
+ */
+export function inOrder(
+  day: string,
+  pool: DailyWord[],
+  salt: string,
+  skip: Set<string> | string[] = [],
+): DailyWord[] {
+  const away = skip instanceof Set ? skip : new Set(skip);
+  const rand = seeded(`${day}:${salt}`);
+  const left = pool.filter((w) => !away.has(w.id));
+  return [
+    ...shuffled(left.filter((w) => (w.tier ?? 1) === 1), rand),
+    ...shuffled(left.filter((w) => (w.tier ?? 1) !== 1), rand),
+  ];
+}
+
+/**
+ * The next word to put in a freed slot, when she says she already knows one.
+ * Same kind, same day's order, and nothing already in front of her.
+ */
+export function nextSpare(opts: {
+  day: string;
+  pool: DailyWord[];
+  salt: string;
+  away: string[];
+}): DailyWord | null {
+  return inOrder(opts.day, opts.pool, opts.salt, opts.away)[0] ?? null;
+}
+
 export interface DailyPick {
   day: string;
   words: DailyWord[];
@@ -183,13 +216,7 @@ export function pickDaily(opts: {
 
   const take = (pool: DailyWord[], want: number, salt: string): DailyWord[] => {
     const rand = seeded(`${opts.day}:${salt}`);
-    const unlearned = pool.filter((w) => !learned.has(w.id));
-    // The everyday ones come first and the rest of the reference waits its
-    // turn, so her five mornings a week are spent where they pay.
-    const fresh = [
-      ...shuffled(unlearned.filter((w) => (w.tier ?? 1) === 1), rand),
-      ...shuffled(unlearned.filter((w) => (w.tier ?? 1) !== 1), rand),
-    ];
+    const fresh = inOrder(opts.day, pool, salt, learned);
     if (fresh.length >= want) return fresh.slice(0, want);
     // Nothing new left: rather than a short day, bring old ones back round.
     const rest = shuffled(

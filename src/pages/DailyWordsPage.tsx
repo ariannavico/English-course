@@ -12,6 +12,7 @@ import {
 import { useSpeech } from "@/hooks/useSpeech";
 import {
   dayKey,
+  nextSpare,
   phrasalPool,
   pickDaily,
   wordPool,
@@ -50,12 +51,18 @@ export function DailyWordsPage() {
   const [askFor, setAskFor] = useState<DailyWord | null>(null);
   const [quotaOver, setQuotaOver] = useState(() => isQuotaExhausted());
 
+  // Reading the whole reference is not free, and nothing about it changes
+  // while she studies.
+  const phrasal = useMemo(() => phrasalPool(), []);
+  const plain = useMemo(() => wordPool(), []);
+
   // The day's five are chosen once: marking one learned must not reshuffle the
   // morning under her hands, so the list is not recomputed as she works.
-  const [picked] = useState(() => {
+  const [picked, setPicked] = useState(() => {
     const atOpening = learnedIds();
     return pickDaily({ day, phrasal: phrasalPool(), words: wordPool(), learned: atOpening }).words;
   });
+  const [nothingLeft, setNothingLeft] = useState(false);
 
   const doneToday = useMemo(
     () => picked.filter((w) => learned.includes(w.id)).length,
@@ -64,6 +71,27 @@ export function DailyWordsPage() {
 
   function toggleLearned(word: DailyWord) {
     setLearnedList(setLearned(word.id, !learned.includes(word.id)));
+  }
+
+  /**
+   * She already knew this one. It is put away for good, and the slot is filled
+   * at once — a morning has five places and a word she knows is not worth one
+   * of them.
+   */
+  function alreadyKnown(word: DailyWord) {
+    const known = setLearned(word.id, true);
+    setLearnedList(known);
+    const spare = nextSpare({
+      day,
+      pool: word.kind === "phrasal" ? phrasal : plain,
+      salt: word.kind,
+      away: [...picked.map((w) => w.id), ...known],
+    });
+    if (!spare) {
+      setNothingLeft(true);
+      return;
+    }
+    setPicked((list) => list.map((w) => (w.id === word.id ? spare : w)));
   }
 
   async function runTranslation(word: DailyWord) {
@@ -189,13 +217,25 @@ export function DailyWordsPage() {
                 <p className={styles.problem}>La traduzione non è riuscita. Riprova fra poco.</p>
               )}
 
-              <button
-                type="button"
-                className={known ? styles.unlearn : styles.learn}
-                onClick={() => toggleLearned(word)}
-              >
-                {known ? "✓ imparata — togli il segno" : "L'ho imparata"}
-              </button>
+              <div className={styles.verdicts}>
+                <button
+                  type="button"
+                  className={known ? styles.unlearn : styles.learn}
+                  onClick={() => toggleLearned(word)}
+                >
+                  {known ? "✓ imparata — togli il segno" : "L'ho imparata"}
+                </button>
+                {!known && (
+                  <button
+                    type="button"
+                    className={styles.knewIt}
+                    onClick={() => alreadyKnown(word)}
+                    title="Toglila e dammene un'altra al suo posto"
+                  >
+                    La so già
+                  </button>
+                )}
+              </div>
             </li>
           );
         })}
@@ -224,6 +264,12 @@ export function DailyWordsPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {nothingLeft && (
+        <p className={styles.problem}>
+          Per oggi non ho altre parole nuove di quel tipo da darti: hai finito la scorta.
+        </p>
       )}
 
       <p className={styles.footnote}>

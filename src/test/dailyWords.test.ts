@@ -3,6 +3,7 @@ import {
   dayKey,
   phrasalPool,
   pickDaily,
+  nextSpare,
   softenCaps,
   tidySentence,
   wordPool,
@@ -177,5 +178,49 @@ describe("five a day — spending five slots where they pay", () => {
 
   it("leaves a real hyphenated word alone", () => {
     expect(tidySentence("a well-known writer")).toBe("a well-known writer");
+  });
+});
+
+describe("five a day — “questa la so già”", () => {
+  const pool: DailyWord[] = Array.from({ length: 8 }, (_, i) => ({
+    id: `phrasal:p${i}`,
+    word: `phrase ${i}`,
+    kind: "phrasal",
+    it: `senso ${i}`,
+    example: "x",
+    tier: 1,
+  }));
+
+  it("hands back a word she has not got in front of her", () => {
+    const onScreen = pool.slice(0, 3).map((w) => w.id);
+    const spare = nextSpare({ day: "2026-12-18", pool, salt: "phrasal", away: onScreen });
+    expect(spare).not.toBeNull();
+    expect(onScreen).not.toContain(spare?.id);
+  });
+
+  it("never hands back one she already knows", () => {
+    const known = pool.slice(0, 6).map((w) => w.id);
+    const spare = nextSpare({ day: "2026-12-18", pool, salt: "phrasal", away: known });
+    expect(known).not.toContain(spare?.id);
+  });
+
+  it("says plainly when there is nothing left to offer", () => {
+    const all = pool.map((w) => w.id);
+    expect(nextSpare({ day: "2026-12-18", pool, salt: "phrasal", away: all })).toBeNull();
+  });
+
+  it("offers an everyday one before a rare one, as the day's list does", () => {
+    const mixed: DailyWord[] = [
+      { id: "phrasal:rare", word: "rack out", kind: "phrasal", it: "dormire", example: "x", tier: 2 },
+      { id: "phrasal:common", word: "give up", kind: "phrasal", it: "arrendersi", example: "x", tier: 1 },
+    ];
+    const spare = nextSpare({ day: "2026-12-18", pool: mixed, salt: "phrasal", away: [] });
+    expect(spare?.id).toBe("phrasal:common");
+  });
+
+  it("keeps the day's order, so the swap is not a reroll of everything", () => {
+    const first = nextSpare({ day: "2026-12-18", pool, salt: "phrasal", away: [] });
+    const again = nextSpare({ day: "2026-12-18", pool, salt: "phrasal", away: [] });
+    expect(again?.id).toBe(first?.id);
   });
 });
