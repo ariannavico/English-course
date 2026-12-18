@@ -18,9 +18,9 @@ const LEXICAL: SectionKind[] = [
 ];
 
 const STATUS_LABEL: Record<UnitStatus, string> = {
-  not_started: "Da iniziare",
-  in_progress: "In corso",
-  completed: "Completato",
+  not_started: "Not started",
+  in_progress: "In progress",
+  completed: "Done",
 };
 
 /**
@@ -95,17 +95,17 @@ function UnitRow({ unit, onChange }: { unit: Unit; onChange: () => void }) {
       {open && (
         <div className={styles.body}>
           <p className={styles.pending}>
-            <Icon name="book" size={15} /> Contenuto in arrivo. Puoi comunque segnare lo stato
-            mentre studi questa unità.
+            <Icon name="book" size={15} /> Content on the way. You can still mark your progress
+            while you study this unit.
           </p>
           <div className={styles.actions}>
             {status === "completed" ? (
               <Button size="sm" variant="ghost" onClick={reopen}>
-                Ripassa di nuovo
+                Review again
               </Button>
             ) : (
               <Button size="sm" variant="primary" onClick={complete}>
-                <Icon name="check" size={16} /> Segna come completato
+                <Icon name="check" size={16} /> Mark as done
               </Button>
             )}
           </div>

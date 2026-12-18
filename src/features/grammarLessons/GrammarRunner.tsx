@@ -8,9 +8,9 @@ import type { GrammarLesson, MiniTestQuestion } from "./types";
 import styles from "./grammarLessons.module.css";
 
 const STATUS_LABEL: Record<UnitStatus, string> = {
-  not_started: "Da iniziare",
-  in_progress: "In corso",
-  completed: "Completato",
+  not_started: "Not started",
+  in_progress: "In progress",
+  completed: "Done",
 };
 
 /**
@@ -122,7 +122,7 @@ function ChapterCard({
         ) : (
           <div className={styles.body}>
             <p className={styles.pending}>
-              <Icon name="book" size={15} /> Lezione in arrivo.
+              <Icon name="book" size={15} /> Lesson on the way.
             </p>
           </div>
         ))}
@@ -241,7 +241,7 @@ function MiniTest({
       <div className={styles.actions}>
         {!checked ? (
           <Button size="sm" variant="primary" onClick={() => setChecked(true)} disabled={!allAnswered}>
-            Verifica
+            Check
           </Button>
         ) : (
           <>
@@ -250,11 +250,11 @@ function MiniTest({
             </Badge>
             {status === "completed" ? (
               <Button size="sm" variant="ghost" onClick={onReopen} style={{ marginLeft: "auto" }}>
-                Ripassa di nuovo
+                Review again
               </Button>
             ) : (
               <Button size="sm" variant="primary" onClick={onComplete} style={{ marginLeft: "auto" }}>
-                <Icon name="check" size={16} /> Completa il capitolo
+                <Icon name="check" size={16} /> Finish the chapter
               </Button>
             )}
           </>

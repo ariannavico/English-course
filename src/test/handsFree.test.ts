@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   afterRecognitionClosed,
-  micErrorInItalian,
+  explainMicError,
   whyNoRecognition,
   MAX_RESTARTS,
   DEAF_AFTER,
@@ -203,53 +203,53 @@ describe("a microphone that stops answering", () => {
   });
 });
 
-describe("micErrorInItalian", () => {
+describe("explainMicError", () => {
   it("explains a refusal in terms of what the mode actually does", () => {
     // The two codes that would mean hands-free cannot work on that browser at
     // all: the request does not come from a tap, and by design it never will.
     for (const code of ["not-allowed", "service-not-allowed"]) {
-      expect(micErrorInItalian(code)).toContain("non parte da un tuo tocco");
+      expect(explainMicError(code)).toContain("does not come from a tap of yours");
     }
   });
 
   it("tells a refusal apart from an empty room", () => {
-    expect(micErrorInItalian("no-speech")).toContain("non ha sentito nulla");
-    expect(micErrorInItalian("audio-capture")).toContain("non è disponibile");
+    expect(explainMicError("no-speech")).toContain("heard nothing");
+    expect(explainMicError("audio-capture")).toContain("not available");
   });
 
   it("says nothing when nothing went wrong", () => {
-    expect(micErrorInItalian(null)).toBeNull();
+    expect(explainMicError(null)).toBeNull();
   });
 
   it("still says something for a code it has never seen", () => {
-    expect(micErrorInItalian("something-new")).toBe("Il microfono si è fermato.");
+    expect(explainMicError("something-new")).toBe("The microphone stopped.");
   });
 });
 
 describe("whyNoRecognition", () => {
   it("names the Home screen, because that one she can undo in a second", () => {
     const why = whyNoRecognition({ ios: true, standalone: true, inApp: false });
-    expect(why).toContain("schermata Home");
+    expect(why).toContain("Home screen");
     expect(why).toContain("Safari");
   });
 
   it("names a browser living inside another app", () => {
     expect(whyNoRecognition({ ios: false, standalone: false, inApp: true })).toContain(
-      "dentro un'altra app",
+      "inside another app",
     );
   });
 
   it("sends her to the two switches, the iOS causes she can actually act on", () => {
     const why = whyNoRecognition({ ios: true, standalone: false, inApp: false });
     expect(why).toContain("Siri");
-    expect(why).toContain("Dettatura");
+    expect(why).toContain("Dictation");
     // Never the iOS version: it is the one cause she could do nothing about.
     expect(why).not.toContain("14.5");
   });
 
   it("says the plain thing anywhere else", () => {
     expect(whyNoRecognition({ ios: false, standalone: false, inApp: false })).toBe(
-      "Questo browser non riconosce la voce.",
+      "This browser does not recognise speech.",
     );
   });
 });

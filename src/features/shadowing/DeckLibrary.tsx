@@ -27,7 +27,7 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
   function add() {
     const deck = shadowDeckService.add({ title, text, source });
     if (!deck) {
-      setError("Non ho trovato nessuna frase in inglese da ripetere in questo testo.");
+      setError("I found no English sentence in this text to repeat.");
       return;
     }
     setTitle("");
@@ -57,15 +57,15 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
 
   return (
     <div className={styles.library}>
-      <Card title="Incolla un testo">
+      <Card title="Paste a text">
         <p className={styles.intro}>
-          Qualsiasi inglese scritto va bene: un articolo, il transcript di un video, il testo di una
-          canzone, un dialogo. Lo divido in frasi e te le faccio ascoltare e ripetere una per una.
+          Any written English will do: an article, a video transcript, song lyrics, a dialogue.
+          I cut it into sentences and have you hear and repeat them one at a time.
         </p>
         <div className={styles.form}>
           <div className={styles.formRow}>
             <label className={styles.field}>
-              <span>Titolo</span>
+              <span>Title</span>
               <input
                 type="text"
                 value={title}
@@ -74,7 +74,7 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
               />
             </label>
             <label className={styles.field}>
-              <span>Da dove viene (facoltativo)</span>
+              <span>Where it comes from (optional)</span>
               <input
                 type="text"
                 value={source}
@@ -84,7 +84,7 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
             </label>
           </div>
           <label className={styles.field}>
-            <span>Testo in inglese</span>
+            <span>The English text</span>
             <textarea
               value={text}
               onChange={(e) => {
@@ -92,24 +92,24 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
                 setError(null);
               }}
               rows={8}
-              placeholder="Incolla qui…"
+              placeholder="Paste here…"
             />
           </label>
           {preview.length > 0 && (
             <p className={styles.previewNote}>
-              {preview.length} frasi · circa {minutes} {minutes === 1 ? "minuto" : "minuti"} di
-              allenamento
+              {preview.length} sentences · about {minutes} {minutes === 1 ? "minute" : "minutes"} of
+              practice
             </p>
           )}
           {error && <p className={styles.error}>{error}</p>}
           <Button variant="primary" onClick={add} disabled={preview.length === 0}>
-            Prepara il testo
+            Prepare the text
           </Button>
         </div>
       </Card>
 
       {decks.length > 0 && (
-        <Card title="I tuoi testi">
+        <Card title="Your texts">
           <ul className={styles.deckList}>
             {decks.map((deck) => {
               const progress = shadowDeckService.progressOf(deck.id);
@@ -119,11 +119,11 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
                   <button type="button" className={styles.deckMain} onClick={() => onOpen(deck)}>
                     <span className={styles.deckTitle}>{deck.title}</span>
                     <span className={styles.deckMeta}>
-                      {deck.lines.length} frasi
+                      {deck.lines.length} sentences
                       {deck.source ? ` · ${deck.source}` : ""}
                       {progress.index > 0 ? ` · ripresa alla ${progress.index + 1}ª` : ""}
                     </span>
-                    <ProgressBar value={pct} label={`${pct}% completato`} />
+                    <ProgressBar value={pct} label={`${pct}% done`} />
                   </button>
                   <button
                     type="button"
@@ -141,8 +141,8 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
         </Card>
       )}
 
-      <Card title="Non sai da dove partire?">
-        <p className={styles.intro}>Due testi già pronti, scritti per allenarsi a voce.</p>
+      <Card title="Not sure where to start?">
+        <p className={styles.intro}>Two ready-made texts, written for practising out loud.</p>
         <div className={styles.samples}>
           {SAMPLE_TEXTS.map((sample, i) => (
             <button key={sample.title} type="button" className={styles.sample} onClick={() => addSample(i)}>

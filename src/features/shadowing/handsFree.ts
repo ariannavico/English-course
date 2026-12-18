@@ -124,22 +124,22 @@ export function afterRecognitionClosed(input: {
  * be done — but it means nothing to the person reading it, and she is the one
  * holding the phone where the failure happens.
  */
-export function micErrorInItalian(code: string | null): string | null {
+export function explainMicError(code: string | null): string | null {
   if (!code) return null;
   switch (code) {
     case "not-allowed":
     case "service-not-allowed":
-      return "Il browser non concede il microfono: in questa modalità la richiesta non parte da un tuo tocco.";
+      return "The browser is withholding the microphone: in this mode the request does not come from a tap of yours.";
     case "no-speech":
-      return "Il microfono si è aperto ma non ha sentito nulla.";
+      return "The microphone opened but heard nothing.";
     case "audio-capture":
-      return "Il microfono del dispositivo non è disponibile.";
+      return "This device's microphone is not available.";
     case "network":
-      return "Il riconoscimento vocale ha perso la connessione.";
+      return "Speech recognition lost its connection.";
     case "aborted":
-      return "L'ascolto è stato interrotto.";
+      return "Listening was interrupted.";
     default:
-      return "Il microfono si è fermato.";
+      return "The microphone stopped.";
   }
 }
 
@@ -178,19 +178,19 @@ export function surroundings(): Surroundings {
  */
 export function whyNoRecognition(env: Surroundings): string {
   if (env.ios && env.standalone) {
-    return "Hai aperto l'app dalla schermata Home: lì iOS toglie il riconoscimento vocale. Aprila in Safari e torna il controllo della pronuncia.";
+    return "You opened the app from the Home screen, where iOS withholds speech recognition. Open it in Safari and the pronunciation check comes back.";
   }
   if (env.inApp) {
-    return "Stai usando un browser dentro un'altra app, dove il microfono non è disponibile. Apri la pagina direttamente in Safari.";
+    return "You are in a browser inside another app, where the microphone is not available. Open this page in Safari itself.";
   }
   if (env.ios) {
     // Safari leans on Apple's own speech stack, so it hands out the recogniser
     // only where that stack is switched on. Both of these are her settings —
     // unlike the iOS version, which is the cause she could do nothing about
     // and the one this used to name.
-    return "Safari usa il riconoscimento di Apple, che qui risulta spento. Accendi Siri (Impostazioni → Siri) e la dettatura (Impostazioni → Generale → Tastiera → Dettatura), con l'inglese tra le lingue, poi riapri la pagina.";
+    return "Safari leans on Apple's own speech recognition, which is switched off here. Turn on Siri (Settings → Siri) and Dictation (Settings → General → Keyboard → Dictation), with English among the languages, then reload the page.";
   }
-  return "Questo browser non riconosce la voce.";
+  return "This browser does not recognise speech.";
 }
 
 export interface AttemptInput {

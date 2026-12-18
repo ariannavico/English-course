@@ -16,7 +16,7 @@ describe("navigation structure", () => {
     const [dashboard, explore, review, shadow] = navItems;
     expect(dashboard.group).toBeUndefined();
     expect(explore.group).toBeUndefined();
-    expect(review.group).toBe("Allenamento");
+    expect(review.group).toBe("Training");
     // Only the first item of a group carries the heading.
     expect(shadow.group).toBeUndefined();
   });

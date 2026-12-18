@@ -43,7 +43,7 @@ describe("Unit catalog integrity", () => {
   });
 
   it("lookup helpers resolve", () => {
-    expect(getUnit("gr-a1-to-be")?.title).toBe("Verbo to be");
+    expect(getUnit("gr-a1-to-be")?.title).toBe("The verb to be");
     expect(getUnit("nope")).toBeUndefined();
     expect(unitsByLevel("C2").every((u) => u.level === "C2")).toBe(true);
     const grammarCats = unitsByCategory("grammar");

@@ -20,8 +20,8 @@ function judge(target: string, heard: string): Verdict {
 
 const VERDICT = {
   ok: { label: "Ottima pronuncia!", cls: "ok" },
-  close: { label: "Ci sei quasi — riprova", cls: "close" },
-  no: { label: "Non ci siamo — riprova", cls: "no" },
+  close: { label: "Nearly — try again", cls: "close" },
+  no: { label: "Not quite — try again", cls: "no" },
 } as const;
 
 /** Record the learner saying `target` and give instant feedback by comparing the

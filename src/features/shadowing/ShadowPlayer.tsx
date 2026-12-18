@@ -17,7 +17,7 @@ import {
   keepAwake,
   afterRecognitionClosed,
   listeningWindowMs,
-  micErrorInItalian,
+  explainMicError,
   surroundings,
   whyNoRecognition,
   MIC_SETTLE_MS,
@@ -28,9 +28,9 @@ import { CLEARED_AT, type DeckProgress, type ShadowDeck } from "./types";
 import styles from "./shadowing.module.css";
 
 const VERDICT = {
-  great: { label: "Ottimo — l'hai detta tutta", cls: styles.great },
-  close: { label: "Ci sei quasi", cls: styles.close },
-  again: { label: "Riascolta e riprova", cls: styles.again },
+  great: { label: "Spot on — you said all of it", cls: styles.great },
+  close: { label: "Nearly there", cls: styles.close },
+  again: { label: "Listen again and retry", cls: styles.again },
 } as const;
 
 /** Playback speeds, slowest first. 1 is the voice's own pace. */
@@ -546,7 +546,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     return (
       <div className={styles.player}>
         <button type="button" className={styles.back} onClick={onExit}>
-          ← Tutti i testi
+          ← All texts
         </button>
         <div className={styles.summary}>
           <h2>Fine del giro</h2>
@@ -555,20 +555,20 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
               is shown only where she never arrives. */}
           {micError && (
             <p className={styles.micWhy}>
-              <strong>Microfono:</strong> {micErrorInItalian(micError)}{" "}
+              <strong>Microphone:</strong> {explainMicError(micError)}{" "}
               <code className={styles.micCode}>{micError}</code>
             </p>
           )}
           <p className={styles.summaryStat}>
-            <strong>{cleared}</strong> {cleared === 1 ? "frase" : "frasi"} su {deck.lines.length}{" "}
-            {cleared === 1 ? "detta" : "dette"} per intero ({deckPercent(deck, progress)}%)
+            <strong>{cleared}</strong> of {deck.lines.length}{" "}
+            {cleared === 1 ? "sentence" : "sentences"} said in full ({deckPercent(deck, progress)}%)
           </p>
-          <ProgressBar value={deckPercent(deck, progress)} label="Frasi completate" />
+          <ProgressBar value={deckPercent(deck, progress)} label="Sentences completed" />
           {weak.length > 0 ? (
             <>
               <p className={styles.muted}>
                 {weak.length}{" "}
-                {weak.length === 1 ? "frase è ancora incerta" : "frasi sono ancora incerte"}.
+                {weak.length === 1 ? "sentence is still shaky" : "sentences are still shaky"}.
               </p>
               <ul className={styles.weakList}>
                 {weak.slice(0, 5).map((i) => (
@@ -582,15 +582,15 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
               </ul>
             </>
           ) : (
-            <p className={styles.muted}>Tutto il testo è stato ripetuto per intero. Bravissima.</p>
+            <p className={styles.muted}>You said the whole text, all the way through. Well done.</p>
           )}
           <div className={styles.summaryActions}>
             {weak.length > 0 && (
               <Button variant="primary" onClick={practiseWeak}>
-                Allena le frasi difficili
+                Drill the hard sentences
               </Button>
             )}
-            <Button onClick={restartAll}>Ricomincia da capo</Button>
+            <Button onClick={restartAll}>Start over</Button>
           </div>
         </div>
       </div>
@@ -613,13 +613,13 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         }`}
       >
         <span className={styles.drivingState} aria-live="polite">
-          {phase === "say" && "Ascolta"}
-          {phase === "listen" && (canListen ? "Parla ora" : "Ripeti ad alta voce")}
-          {phase === "judge" && "Controllo"}
+          {phase === "say" && "Listen"}
+          {phase === "listen" && (canListen ? "Speak now" : "Say it out loud")}
+          {phase === "judge" && "Checking"}
         </span>
         <p className={`${styles.drivingLine} ${lineSize}`}>{shown}</p>
         <span className={styles.drivingCount}>
-          frase {position + 1} di {order.length}
+          sentence {position + 1} of {order.length}
         </span>
 
         {lastAttempt && (
@@ -632,26 +632,26 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
               {lastAttempt.percent}%
             </span>
             <span className={styles.drivingHeardText}>
-              {lastAttempt.heard ? `“${lastAttempt.heard}”` : "non ho sentito nulla"}
+              {lastAttempt.heard ? `“${lastAttempt.heard}”` : "I heard nothing"}
             </span>
           </div>
         )}
 
         <button type="button" className={styles.drivingStop} onClick={stopHandsFree}>
-          Torna ai comandi
+          Back to the controls
         </button>
         {audioStalled && (
           <span className={styles.drivingMute}>
-            Non esce audio. Controlla il tasto silenzioso e il volume.
+            No sound is coming out. Check the silent switch and the volume.
           </span>
         )}
         {micDead && micError && (
           <span className={styles.drivingMute}>
-            {micErrorInItalian(micError)} <code>{micError}</code>
+            {explainMicError(micError)} <code>{micError}</code>
           </span>
         )}
         <span className={styles.drivingHint}>
-          Di' <em>next</em> per saltare, <em>stop</em> per chiudere
+          Say <em>next</em> to skip, <em>stop</em> to finish
         </span>
       </div>
     );
@@ -664,7 +664,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           ← Tutti i testi
         </button>
         <span className={styles.counter}>
-          {order.length === deck.lines.length ? "Frase" : "Frase difficile"} {position + 1} di{" "}
+          {order.length === deck.lines.length ? "Sentence" : "Hard sentence"} {position + 1} of{" "}
           {order.length}
         </span>
       </div>
@@ -688,10 +688,10 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           )
         ) : (
           <button type="button" className={styles.hidden} onClick={() => setRevealed(true)}>
-            Testo nascosto — ascolta e ripeti, oppure tocca per vederlo
+            Text hidden — listen and repeat, or tap to see it
           </button>
         )}
-        {best >= CLEARED_AT && <span className={styles.clearedTag}>già detta per intero</span>}
+        {best >= CLEARED_AT && <span className={styles.clearedTag}>already said in full</span>}
       </div>
 
       <div className={styles.wordsRow}>
@@ -701,7 +701,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           onClick={askToTranslate}
           disabled={translating}
         >
-          {translating ? "Traduco…" : translation ? "Nascondi la traduzione" : "Traduci la frase"}
+          {translating ? "Translating…" : translation ? "Hide" : "Translate"}
         </button>
       </div>
 
@@ -730,25 +730,25 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
       {translation && (
         <div className={styles.translation}>
           <p className={styles.translationText}>{translation}</p>
-          <p className={styles.wordsNote}>traduzione automatica · {TRANSLATOR_NAME}</p>
+          <p className={styles.wordsNote}>machine translation · {TRANSLATOR_NAME}</p>
         </div>
       )}
 
       {quotaOver && (
         <p className={styles.quotaBanner}>
-          Hai raggiunto il limite giornaliero di traduzioni gratuite di {TRANSLATOR_NAME}. Riprende
-          domani; le frasi già tradotte restano disponibili, e il vocabolario dell'app funziona
-          come sempre.
+          You have used up {TRANSLATOR_NAME}'s free translations for today. They start again
+          tomorrow; sentences already translated are still here, and the app's own vocabulary
+          works as always.
         </p>
       )}
 
       {translateError && !quotaOver && (
         <p className={styles.translateError}>
           {translateError === "offline"
-            ? "Senza connessione non posso tradurre. Le frasi già tradotte restano disponibili."
+            ? "No connection, so no translation. Sentences already translated are still here."
             : translateError === "quota"
               ? `${TRANSLATOR_NAME} ha finito le traduzioni gratuite per oggi. Riprova domani.`
-              : "La traduzione non è riuscita. Riprova fra poco."}
+              : "That translation did not come through. Try again shortly."}
         </p>
       )}
 
@@ -757,19 +757,19 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         <TransportButton
           icon="prev"
           caption="Precedente"
-          title="Torna alla frase prima e riascoltala"
+          title="Go back a sentence and hear it again"
           onClick={() => goTo(position - 1)}
           disabled={position === 0}
         />
         <TransportButton
           icon={playing ? "pause" : "play"}
-          caption={playing ? "Pausa" : paused ? "Riprendi" : "Ascolta"}
+          caption={playing ? "Pause" : paused ? "Resume" : "Listen"}
           title={
             playing
               ? "Metti in pausa"
               : paused
-                ? "Riprendi da dove si era fermata"
-                : "Riproduci questa frase"
+                ? "Pick up where it stopped"
+                : "Play this sentence"
           }
           onClick={togglePlay}
           disabled={!canSpeak}
@@ -779,8 +779,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         {canListen && (
           <TransportButton
             icon="mic"
-            caption={listening ? "Ho finito" : "Ripeti"}
-            title={listening ? "Tocca quando hai finito di parlare" : "Registra la tua ripetizione"}
+            caption={listening ? "Done" : "Repeat"}
+            title={listening ? "Tap when you have finished speaking" : "Record your repetition"}
             onClick={toggleMic}
             tone={listening ? "recording" : "record"}
             big
@@ -788,8 +788,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         )}
         <TransportButton
           icon="next"
-          caption={position + 1 >= order.length ? "Fine" : "Avanti"}
-          title={position + 1 >= order.length ? "Chiudi il giro" : "Passa alla frase dopo"}
+          caption={position + 1 >= order.length ? "Finish" : "Next"}
+          title={position + 1 >= order.length ? "Close the round" : "Move to the next sentence"}
           onClick={() => goTo(position + 1)}
           tone={score ? "lead" : "plain"}
         />
@@ -801,8 +801,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           className={styles.speedStep}
           onClick={() => changeRate(-1)}
           disabled={rateIndex === 0}
-          title="Più lento"
-          aria-label="Più lento"
+          title="Slower"
+          aria-label="Slower"
         >
           <Icon name="rewind" size={15} />
         </button>
@@ -814,8 +814,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           className={styles.speedStep}
           onClick={() => changeRate(1)}
           disabled={rateIndex === RATES.length - 1}
-          title="Più veloce"
-          aria-label="Più veloce"
+          title="Faster"
+          aria-label="Faster"
         >
           <Icon name="forward" size={15} />
         </button>
@@ -823,16 +823,16 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
 
       <div className={styles.dictate}>
         <p className={styles.dictateHint}>
-          <strong>Ripeti dettando</strong>
+          <strong>Repeat by dictating</strong>
           <span>{dictationHint(device)}</span>
         </p>
         <textarea
           className={styles.dictateBox}
           value={dictated}
           onChange={(e) => setDictated(e.target.value)}
-          placeholder={phone ? "🎤 poi parla…" : "quello che hai ripetuto…"}
+          placeholder={phone ? "🎤 then speak…" : "what you repeated…"}
           rows={2}
-          aria-label="Quello che hai ripetuto"
+          aria-label="What you repeated"
         />
         <button
           type="button"
@@ -840,50 +840,50 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           onClick={judgeDictated}
           disabled={!readyToJudge(dictated)}
         >
-          Correggi quello che ho detto
+          Check what I said
         </button>
       </div>
 
       <button type="button" className={styles.hfStart} onClick={startHandsFree}>
         <Icon name="repeat" size={24} />
         <span>
-          <strong>Mani libere</strong>
-          <span className={styles.hfSub}>quando non vuoi toccare i pulsanti</span>
+          <strong>Hands free</strong>
+          <span className={styles.hfSub}>for when you would rather not touch the buttons</span>
         </span>
       </button>
 
       {micError && (
         <p className={styles.micWhy}>
-          <strong>Microfono:</strong> {micErrorInItalian(micError)}{" "}
+          <strong>Microfono:</strong> {explainMicError(micError)}{" "}
           <code className={styles.micCode}>{micError}</code>
         </p>
       )}
 
       <details className={styles.hfHow}>
-        <summary>Come funziona</summary>
+        <summary>How it works</summary>
         <p>
-          L'app dice la frase, ti ascolta, ti risponde a voce e va avanti da sé: non devi
-          toccare né guardare lo schermo. Resta sulla stessa frase finché non la ripeti
-          abbastanza bene — soglia {Math.round(PASS_MARK * 100)}%. Per passare oltre di'{" "}
-          <em>next</em>; per chiudere, <em>stop</em>.
+          The app says the sentence, listens to you, answers aloud and moves on by itself:
+          you need not touch or even look at the screen. It stays on the same sentence until
+          you say it well enough — the mark is {Math.round(PASS_MARK * 100)}%. To move on say{" "}
+          <em>next</em>; to finish, <em>stop</em>.
         </p>
       </details>
 
       {audioStalled && (
         <div className={styles.warnBox}>
           <p className={styles.warn}>
-            Il browser ha accettato la frase ma non l'ha pronunciata. Premi di nuovo Ascolta:
-            spesso basta a sbloccare il motore vocale. Se resta muto, controlla il volume e prova
-            in Chrome
-            o Safari — nei browser incorporati in un'altra app la voce non funziona.
+            The browser took the sentence but never spoke it. Press Listen again: that is
+            often enough to wake the voice. If it stays silent, check the volume and try
+            Chrome
+            or Safari — the voice does not work in a browser embedded in another app.
           </p>
         </div>
       )}
 
       {!canListen && (
         <p className={styles.note}>
-          {whyNoRecognition(surroundings())} Puoi comunque ascoltare e ripetere ad alta voce, poi
-          passare avanti.
+          {whyNoRecognition(surroundings())} You can still listen and say it out loud, then
+          move on.
         </p>
       )}
 
@@ -911,7 +911,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
               setRevealed(false);
             }}
           />
-          Nascondi il testo (solo ascolto)
+          Hide the text (listening only)
         </label>
       </div>
     </div>

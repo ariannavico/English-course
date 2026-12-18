@@ -13,7 +13,7 @@
  *
  * Only the display is off. The meaning is still in the data and still doing
  * three jobs: it is the answer and the wrong options in the mini-tests, both
- * sides of a Ripasso card, and the anchor that finds the word inside its
+ * sides of a Review card, and the anchor that finds the word inside its
  * translated sentence. Turn this back to `true` to see it again; if the trial
  * succeeds, remove the flag and the branches that read it.
  */

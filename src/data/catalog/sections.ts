@@ -12,14 +12,14 @@ export interface SectionMeta {
 }
 
 export const SECTIONS: SectionMeta[] = [
-  { kind: "grammar", label: "Chapters / Grammar", blurb: "Grammatica per livello, A1 → C2." },
-  { kind: "irregular", label: "Irregular Verbs", blurb: "Verbi irregolari organizzati per pattern." },
-  { kind: "verbs", label: "Verbs", blurb: "Verbi per categoria semantica, progressivi." },
-  { kind: "phrasal", label: "Phrasal Verbs", blurb: "Phrasal verbs per livello e famiglia." },
-  { kind: "vocabulary", label: "Vocabulary", blurb: "Lessico per unità tematiche." },
-  { kind: "adjectives", label: "Adjectives", blurb: "Aggettivi per tema e funzione." },
-  { kind: "adverbs", label: "Adverbs", blurb: "Avverbi per tipo." },
-  { kind: "connectors", label: "Connectors", blurb: "Connettivi per funzione, per la scrittura." },
+  { kind: "grammar", label: "Chapters / Grammar", blurb: "Grammar by level, A1 → C2." },
+  { kind: "irregular", label: "Irregular Verbs", blurb: "Irregular verbs grouped by pattern." },
+  { kind: "verbs", label: "Verbs", blurb: "Verbs by meaning, growing harder." },
+  { kind: "phrasal", label: "Phrasal Verbs", blurb: "Phrasal verbs by level and family." },
+  { kind: "vocabulary", label: "Vocabulary", blurb: "Vocabulary in themed units." },
+  { kind: "adjectives", label: "Adjectives", blurb: "Adjectives by theme and job." },
+  { kind: "adverbs", label: "Adverbs", blurb: "Adverbs by type." },
+  { kind: "connectors", label: "Connectors", blurb: "Connectors by function, for writing." },
 ];
 
 export const SECTION_LABEL: Record<SectionKind, string> = Object.fromEntries(

@@ -18,8 +18,8 @@ export function ExploreSectionPage() {
   if (!section || !VALID.has(section as SectionKind) || !meta) {
     return (
       <div className="stack">
-        <PageHeader title="Sezione non trovata" description="Questa sezione non esiste." />
-        <Link to="/explore">← Torna a Explore</Link>
+        <PageHeader title="Section not found" description="There is no such section." />
+        <Link to="/explore">← Back to Explore</Link>
       </div>
     );
   }

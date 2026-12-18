@@ -12,8 +12,8 @@ export interface SampleText {
 
 export const SAMPLE_TEXTS: SampleText[] = [
   {
-    title: "Una mattina storta",
-    source: "testo di esempio · racconto quotidiano",
+    title: "A morning that went wrong",
+    source: "sample text · everyday story",
     text: `My alarm went off at six, and for once I got up straight away.
 I made some coffee, looked out of the window and realised it was pouring with rain.
 Of course, I couldn't find my umbrella anywhere.
@@ -24,7 +24,7 @@ It wasn't the best start to a Monday, but honestly, it could have been worse.`,
   },
   {
     title: "Lavorare da casa: un'opinione",
-    source: "testo di esempio · argomentazione B1/B2",
+    source: "sample text · B1/B2 argument",
     text: `A lot of people say that working from home is the best thing that happened to them.
 On the one hand, I can see why: you save time, you avoid the commute, and you decide when to take a break.
 On the other hand, I think we tend to forget what we lose.

@@ -11,9 +11,9 @@ import { SHOW_WRITTEN_ITALIAN } from "@/experiments";
 import styles from "./connectors.module.css";
 
 const STATUS_LABEL: Record<UnitStatus, string> = {
-  not_started: "Da iniziare",
-  in_progress: "In corso",
-  completed: "Completato",
+  not_started: "Not started",
+  in_progress: "In progress",
+  completed: "Done",
 };
 
 /** Connectors by function — the first Second-Release vertical slice: catalog
@@ -146,15 +146,15 @@ function FunctionCard({
           {!readOnly && (
             <div className={styles.actions}>
               <Button size="sm" variant={inReview ? "ghost" : "primary"} onClick={addToReview} disabled={inReview}>
-                <Icon name="repeat" size={16} /> {inReview ? "Nel ripasso ✓" : `Aggiungi al ripasso (${content.connectors.length})`}
+                <Icon name="repeat" size={16} /> {inReview ? "In review ✓" : `Aggiungi al ripasso (${content.connectors.length})`}
               </Button>
               {status === "completed" ? (
                 <Button size="sm" variant="ghost" onClick={reopen}>
-                  Ripassa di nuovo
+                  Review again
                 </Button>
               ) : (
                 <Button size="sm" variant="primary" onClick={complete} style={{ marginLeft: "auto" }}>
-                  <Icon name="check" size={16} /> Segna come completato
+                  <Icon name="check" size={16} /> Mark as done
                 </Button>
               )}
             </div>

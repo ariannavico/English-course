@@ -7,8 +7,8 @@ export function ReviewPage() {
   return (
     <div className="stack">
       <PageHeader
-        title="Ripasso"
-        description="Rivedi quello che hai aggiunto al ripasso, con ripetizione dilazionata su due abilità: riconoscere e produrre."
+        title="Review"
+        description="Go back over what you added to review, spaced out over time, on two skills: recognising and producing."
       />
       <ReviewRunner />
     </div>

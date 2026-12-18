@@ -19,7 +19,7 @@ export function SpeakButton({
       type="button"
       className={`${styles.btn} ${className ?? ""}`}
       aria-label={`Ascolta: ${text}`}
-      title="Ascolta la pronuncia"
+      title="Hear how it sounds"
       onClick={(e) => {
         e.stopPropagation();
         speechService.speak(text);

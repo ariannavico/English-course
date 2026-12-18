@@ -10,15 +10,15 @@ import { resolveCard } from "./resolve";
 import styles from "./review.module.css";
 
 const MODE_LABEL: Record<ReviewMode, string> = {
-  recognition: "Riconoscimento",
-  recall: "Produzione",
+  recognition: "Recognition",
+  recall: "Production",
 };
 
 const GRADES: { grade: ReviewGrade; label: string; tone: string }[] = [
-  { grade: "again", label: "Da rivedere", tone: styles.again },
-  { grade: "hard", label: "Difficile", tone: styles.hard },
-  { grade: "good", label: "Bene", tone: styles.good },
-  { grade: "easy", label: "Facile", tone: styles.easy },
+  { grade: "again", label: "Again", tone: styles.again },
+  { grade: "hard", label: "Hard", tone: styles.hard },
+  { grade: "good", label: "Good", tone: styles.good },
+  { grade: "easy", label: "Easy", tone: styles.easy },
 ];
 
 const QUEUE_LIMIT = 20;
@@ -40,7 +40,7 @@ export function ReviewRunner() {
   /**
    * A review draws on every section, and sections are fetched only when
    * visited — so the words have to be in before the first card is shown, or it
-   * would read "contenuto non trovato".
+   * would read "content not found".
    */
   async function start(m: ReviewMode) {
     setPreparing(true);
@@ -78,19 +78,19 @@ export function ReviewRunner() {
           <div className={styles.empty}>
             <Icon name="repeat" size={22} />
             <p>
-              Nessun elemento nel ripasso, per ora. Studia una sezione e usa
-              <strong> «Aggiungi al ripasso»</strong> per costruire la tua coda.
+              Nothing in review yet. Study a section and use
+              <strong> “Add to review”</strong> to build your queue.
             </p>
             <Link to="/dashboard" className={styles.link}>
-              → Vai alla Dashboard
+              → Go to the Dashboard
             </Link>
           </div>
         ) : (
           <>
             <p className={styles.lead}>
-              Scegli cosa allenare. Il <strong>riconoscimento</strong> va
-              dall'inglese all'italiano; la <strong>produzione</strong> dall'italiano
-              all'inglese.
+              Choose what to train. <strong>Recognition</strong> goes from
+              English into your own language; <strong>production</strong> goes from
+              your own language into English.
             </p>
             <div className={styles.modes}>
               <button className={styles.mode} onClick={() => void start("recognition")} disabled={preparing}>
@@ -124,11 +124,11 @@ export function ReviewRunner() {
           <Icon name="check" size={22} />
           <p>
             {nothingDue
-              ? `Niente da ripassare adesso in modalità ${MODE_LABEL[mode].toLowerCase()}. Torna più tardi.`
-              : `Fatto! Hai ripassato ${done} element${done === 1 ? "o" : "i"}.`}
+              ? `Nothing to review in ${MODE_LABEL[mode].toLowerCase()} right now. Come back later.`
+              : `Done — you reviewed ${done} item${done === 1 ? "" : "s"}.`}
           </p>
           <button className={styles.link} onClick={reset}>
-            ← Scegli un'altra modalità
+            ← Choose another mode
           </button>
         </div>
       </div>
@@ -167,7 +167,7 @@ export function ReviewRunner() {
           </div>
         ) : (
           <Button variant="primary" onClick={() => setRevealed(true)}>
-            Mostra risposta
+            Show answer
           </Button>
         )}
       </div>

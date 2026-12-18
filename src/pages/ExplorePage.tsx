@@ -13,7 +13,7 @@ export function ExplorePage() {
     <div className="stack">
       <PageHeader
         title="Explore"
-        description="Consulta i contenuti di ogni sezione. Per studiare e verificare i tuoi progressi vai alla Dashboard."
+        description="Look things up, section by section. To study and track your progress, go to the Dashboard."
       />
       <div className={styles.grid}>
         {SECTIONS.map((s) => (

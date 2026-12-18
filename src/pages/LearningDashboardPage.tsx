@@ -49,20 +49,20 @@ export function LearningDashboardPage() {
     <div className="stack">
       <PageHeader
         title="Dashboard"
-        description="Il tuo avanzamento per sezione. Da qui studi e verifichi di aver appreso; in Explore consulti i contenuti."
+        description="Your progress, section by section. You study and test yourself here; in Explore you look things up."
       />
 
       <div className={styles.tiles}>
         <div className={styles.tile}>
           <div className={styles.tileVal}>{overall}%</div>
-          <div className={styles.tileLbl}>completato in totale</div>
+          <div className={styles.tileLbl}>complete overall</div>
         </div>
         <div className={styles.tile}>
           <div className={styles.tileVal}>
             {completed}
             <span className={styles.of}>/{totalUnits}</span>
           </div>
-          <div className={styles.tileLbl}>unità completate</div>
+          <div className={styles.tileLbl}>units finished</div>
         </div>
         <Link to="/review" className={`${styles.tile} ${styles.tileLink}`}>
           <div className={styles.tileVal}>
@@ -70,27 +70,27 @@ export function LearningDashboardPage() {
             {reviewTracked > 0 && <span className={styles.of}>/{reviewTracked}</span>}
           </div>
           <div className={styles.tileLbl}>
-            {reviewDue > 0 ? "da ripassare ora →" : reviewTracked > 0 ? "nel ripasso →" : "ripasso →"}
+            {reviewDue > 0 ? "due for review now →" : reviewTracked > 0 ? "in review →" : "review →"}
           </div>
         </Link>
         <Link to="/shadow" className={`${styles.tile} ${styles.tileLink}`}>
           <div className={styles.tileVal}>{shadowLines}</div>
           <div className={styles.tileLbl}>
-            frasi ripetute a voce · ascolta e ripeti →
+            sentences said aloud · listen and repeat →
           </div>
         </Link>
       </div>
 
       {resume && (
         <div className={styles.resume}>
-          <span className={styles.resumeLbl}>Riprendi da dove eri</span>
+          <span className={styles.resumeLbl}>Pick up where you left off</span>
           <Link to={linkFor(resume.section)} className={styles.resumeLink}>
             {SECTION_LABEL[resume.section]} · {resume.title} →
           </Link>
         </div>
       )}
 
-      <h2 className={styles.h2}>Progresso per sezione</h2>
+      <h2 className={styles.h2}>Progress by section</h2>
       <div className={styles.sections}>
         {sections.map((s) => (
           <Link key={s.section} to={linkFor(s.section)} className={styles.section}>
@@ -106,18 +106,18 @@ export function LearningDashboardPage() {
             <div className={styles.sectionMeta}>
               {STUDY_READY.has(s.section) ? (
                 <>
-                  {s.completed}/{s.total} completate
+                  {s.completed}/{s.total} done
                   {s.inProgress > 0 && <span> · {s.inProgress} in corso</span>}
                 </>
               ) : (
-                <span>Studio in arrivo — per ora consultabile</span>
+                <span>Study coming — for now you can browse it</span>
               )}
             </div>
           </Link>
         ))}
       </div>
 
-      <h2 className={styles.h2}>Progresso per livello</h2>
+      <h2 className={styles.h2}>Progress by level</h2>
       <div className={styles.levels}>
         {levels.map((l) => (
           <div key={l.level} className={styles.level}>

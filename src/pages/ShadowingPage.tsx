@@ -6,7 +6,7 @@ import type { ShadowDeck } from "@/features/shadowing/types";
 import styles from "@/features/shadowing/shadowing.module.css";
 
 /**
- * "Ascolta e ripeti": the learner brings their own English — a text, a
+ * "Listen and repeat": the learner brings their own English — a text, a
  * transcript, the lyrics of a song — and works through it line by line. Two
  * views on one page: the shelf of saved texts, and the player.
  */
@@ -20,10 +20,10 @@ export function ShadowingPage() {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <h1>Ascolta e ripeti</h1>
+        <h1>Listen and repeat</h1>
         <p>
-          Frase dopo frase: la senti, la ripeti ad alta voce, e ti dico parola per parola che cosa è
-          uscito davvero.
+          Sentence by sentence: you hear it, you say it out loud, and I tell you word by word
+          what actually came out.
         </p>
       </header>
 

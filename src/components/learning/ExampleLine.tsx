@@ -11,9 +11,9 @@ import { emphasise } from "@/services/translation/emphasise";
 import styles from "./exampleLine.module.css";
 
 const MESSAGE: Record<TranslateFailure, string> = {
-  offline: "Senza connessione non posso tradurre.",
+  offline: "No connection, so no translation.",
   quota: `Hai raggiunto il limite giornaliero di traduzioni gratuite di ${TRANSLATOR_NAME}. Riprende domani.`,
-  failed: "La traduzione non è riuscita. Riprova fra poco.",
+  failed: "That translation did not come through. Try again shortly.",
 };
 
 /**
@@ -44,12 +44,12 @@ function render(translation: string, gloss?: string) {
 export function ExampleLine({
   example,
   gloss,
-  label = "Traduci",
+  label = "Translate",
 }: {
   example: string;
   /** The entry's Italian meaning, used to pick it out of the translation. */
   gloss?: string;
-  /** What the button says, where "Traduci" alone would be ambiguous. */
+  /** What the button says, where "Translate" alone would be ambiguous. */
   label?: string;
 }) {
   const [translation, setTranslation] = useState<string | null>(null);

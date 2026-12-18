@@ -13,9 +13,9 @@ import { SHOW_WRITTEN_ITALIAN } from "@/experiments";
 import styles from "./lexis.module.css";
 
 const STATUS_LABEL: Record<UnitStatus, string> = {
-  not_started: "Da iniziare",
-  in_progress: "In corso",
-  completed: "Completato",
+  not_started: "Not started",
+  in_progress: "In progress",
+  completed: "Done",
 };
 
 /**
@@ -158,7 +158,7 @@ function UnitCard({
         <div className={styles.body}>
           {items.length === 0 ? (
             <p className={styles.pending}>
-              <Icon name="book" size={15} /> {ready ? "Parole in arrivo." : "Carico le parole…"}
+              <Icon name="book" size={15} /> {ready ? "Words on the way." : "Loading the words…"}
             </p>
           ) : (
             <div className={styles.list}>
@@ -197,12 +197,12 @@ function UnitCard({
                     disabled={inReview}
                   >
                     <Icon name="repeat" size={16} />{" "}
-                    {inReview ? "Nel ripasso ✓" : `Aggiungi al ripasso (${items.length})`}
+                    {inReview ? "In review ✓" : `Aggiungi al ripasso (${items.length})`}
                   </Button>
                 )}
                 {status === "completed" ? (
                   <Button size="sm" variant="ghost" onClick={reopen} style={{ marginLeft: "auto" }}>
-                    Ripassa di nuovo
+                    Review again
                   </Button>
                 ) : (
                   !hasTest && (
@@ -212,7 +212,7 @@ function UnitCard({
                       onClick={() => complete("study")}
                       style={{ marginLeft: "auto" }}
                     >
-                      <Icon name="check" size={16} /> Segna come completato
+                      <Icon name="check" size={16} /> Mark as done
                     </Button>
                   )
                 )}
@@ -228,7 +228,7 @@ function UnitCard({
 /**
  * Word-list mini-test: for each of up to five words, pick the right Italian
  * meaning. Completing it (any score) marks the unit as verified (assessment);
- * "Riprova" reshuffles a fresh set of words and options.
+ * "Try again" reshuffles a fresh set of words and options.
  */
 function LexMiniTest({
   items,
@@ -298,7 +298,7 @@ function LexMiniTest({
       <div className={styles.actions}>
         {!checked ? (
           <Button size="sm" variant="primary" onClick={() => setChecked(true)} disabled={!allAnswered}>
-            Verifica
+            Check
           </Button>
         ) : (
           <>
@@ -306,7 +306,7 @@ function LexMiniTest({
               {score}/{questions.length} corrette
             </Badge>
             <Button size="sm" variant="ghost" onClick={regenerate}>
-              <Icon name="repeat" size={16} /> Riprova
+              <Icon name="repeat" size={16} /> Try again
             </Button>
             {status === "completed" ? (
               <Button size="sm" variant="ghost" onClick={onReopen} style={{ marginLeft: "auto" }}>
