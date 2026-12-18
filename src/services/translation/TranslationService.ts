@@ -18,6 +18,7 @@
  */
 
 import { storage } from "@/services/storage/LocalStorageService";
+import { langPair, learnerLanguage } from "./learnerLanguage";
 import { STORAGE_KEYS } from "@/services/storage/StorageService";
 
 const ENDPOINT = "https://api.mymemory.translated.net/get";
@@ -91,9 +92,13 @@ export function cachedTranslation(text: string): string | undefined {
   return read().cache[cacheKey(text)];
 }
 
-/** Case and surrounding space shouldn't cause a second request. */
-export function cacheKey(text: string): string {
-  return text.trim().replace(/\s+/g, " ").toLowerCase();
+/**
+ * Case and surrounding space shouldn't cause a second request — but the
+ * language must, or a learner who switches would be handed yesterday's
+ * Italian for her Spanish.
+ */
+export function cacheKey(text: string, lang: string = learnerLanguage()): string {
+  return `${lang}:${text.trim().replace(/\s+/g, " ").toLowerCase()}`;
 }
 
 function remember(text: string, translation: string): void {
@@ -159,7 +164,7 @@ export async function translateLine(
   if (isQuotaExhausted()) return { ok: false, reason: "quota" };
 
   try {
-    const url = `${ENDPOINT}?q=${encodeURIComponent(trimmed)}&langpair=en%7Cit`;
+    const url = `${ENDPOINT}?q=${encodeURIComponent(trimmed)}&langpair=${encodeURIComponent(langPair())}`;
     const response = await fetchImpl(url);
     if (!response.ok) {
       if (response.status !== 429) return { ok: false, reason: "failed" };

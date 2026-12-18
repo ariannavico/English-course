@@ -21,14 +21,13 @@ import {
 import { learnedIds, setLearned } from "@/features/daily/dailyStore";
 import styles from "./daily.module.css";
 
-const DAYS = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
-const MONTHS = [
-  "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
-  "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
-];
-
-function inItalian(now: Date): string {
-  return `${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}`;
+/**
+ * The interface speaks English, like the subject it teaches. Only the
+ * translation comes back in the learner's own language, which is a setting
+ * rather than a fact of the code — see learnerLanguage.
+ */
+function longDate(now: Date): string {
+  return now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
 
 /**
@@ -130,15 +129,15 @@ export function DailyWordsPage() {
   return (
     <div className={styles.page}>
       <PageHeader
-        title="Parole del giorno"
-        description={`${inItalian(now)} · cinque parole nuove: tre phrasal verb e due parole. Domani cambiano.`}
+        title="Words of the day"
+        description={`${longDate(now)} · five new words: three phrasal verbs and two others. New ones tomorrow.`}
       />
 
       <p className={styles.counter} aria-live="polite">
         <strong>
-          {doneToday} di {picked.length}
+          {doneToday} of {picked.length}
         </strong>{" "}
-        {doneToday === picked.length ? "— fatto per oggi." : "imparate"}
+        {doneToday === picked.length ? "— done for today." : "learned"}
       </p>
 
       <ol className={styles.list}>
@@ -149,7 +148,7 @@ export function DailyWordsPage() {
           return (
             <li key={word.id} className={`${styles.card} ${known ? styles.known : ""}`}>
               <div className={styles.kind}>
-                {word.kind === "phrasal" ? "phrasal verb" : "parola"}
+                {word.kind === "phrasal" ? "phrasal verb" : "word"}
               </div>
 
               <div className={styles.wordRow}>
@@ -159,8 +158,8 @@ export function DailyWordsPage() {
                   className={styles.say}
                   onClick={() => speak(word.word)}
                   disabled={!canSpeak}
-                  title={`Ascolta come si dice “${word.word}”`}
-                  aria-label={`Ascolta come si dice ${word.word}`}
+                  title={`Hear “${word.word}”`}
+                  aria-label={`Hear ${word.word}`}
                 >
                   <Icon name="volume" size={20} />
                 </button>
@@ -175,10 +174,10 @@ export function DailyWordsPage() {
                   className={styles.sayLine}
                   onClick={() => speak(word.example)}
                   disabled={!canSpeak}
-                  title="Ascolta la frase"
-                  aria-label="Ascolta la frase"
+                  title="Hear the sentence"
+                  aria-label="Hear the sentence"
                 >
-                  <Icon name="volume" size={16} /> frase
+                  <Icon name="volume" size={16} /> sentence
                 </button>
               </div>
 
@@ -188,7 +187,7 @@ export function DailyWordsPage() {
                 onClick={() => askToTranslate(word)}
                 disabled={translating === word.id || (quotaOver && !word.exampleIt && !shown)}
               >
-                {translating === word.id ? "Traduco…" : shown ? "Nascondi" : "Translate"}
+                {translating === word.id ? "Translating…" : shown ? "Hide" : "Translate"}
               </button>
 
               {shown && (
@@ -196,21 +195,21 @@ export function DailyWordsPage() {
                   {shown}
                   <span className={styles.italian}>{word.word} · {word.it}</span>
                   <span className={styles.source}>
-                    {word.exampleIt ? "traduzione nostra" : `traduzione automatica · ${TRANSLATOR_NAME}`}
+                    {word.exampleIt ? "our translation" : `machine translation · ${TRANSLATOR_NAME}`}
                   </span>
                 </p>
               )}
 
               {failed === "offline" && (
-                <p className={styles.problem}>Sei senza rete: la traduzione arriva quando torni online.</p>
+                <p className={styles.problem}>You are offline — the translation will come when you are back.</p>
               )}
               {failed === "quota" && (
                 <p className={styles.problem}>
-                  {TRANSLATOR_NAME} ha finito le traduzioni gratuite per oggi. Riprova domani.
+                  {TRANSLATOR_NAME} has used up today's free translations. Try again tomorrow.
                 </p>
               )}
               {failed === "failed" && (
-                <p className={styles.problem}>La traduzione non è riuscita. Riprova fra poco.</p>
+                <p className={styles.problem}>That translation did not come through. Try again shortly.</p>
               )}
 
               <div className={styles.verdicts}>
@@ -219,16 +218,16 @@ export function DailyWordsPage() {
                   className={known ? styles.unlearn : styles.learn}
                   onClick={() => toggleLearned(word)}
                 >
-                  {known ? "✓ imparata — togli il segno" : "L'ho imparata"}
+                  {known ? "✓ learned — undo" : "I learned it"}
                 </button>
                 {!known && (
                   <button
                     type="button"
                     className={styles.knewIt}
                     onClick={() => alreadyKnown(word)}
-                    title="Toglila e dammene un'altra al suo posto"
+                    title="Drop it and give me another one instead"
                   >
-                    La so già
+                    I know this one
                   </button>
                 )}
               </div>
@@ -240,9 +239,9 @@ export function DailyWordsPage() {
       {askFor && (
         <div className={styles.consent}>
           <p>
-            Per tradurre la frase serve un servizio esterno: la frase viene inviata a{" "}
-            {TRANSLATOR_NAME} (gratuito, senza account). Nient'altro di tuo esce dal dispositivo, e
-            parte solo quando lo chiedi tu.
+            Translating a sentence needs an outside service: the sentence is sent to{" "}
+            {TRANSLATOR_NAME} (free, no account). Nothing else of yours leaves this device, and
+            nothing is sent unless you ask for it.
           </p>
           <div className={styles.consentButtons}>
             <button
@@ -253,10 +252,10 @@ export function DailyWordsPage() {
                 void runTranslation(askFor);
               }}
             >
-              Va bene, traduci
+              Yes, translate
             </button>
             <button type="button" className={styles.consentNo} onClick={() => setAskFor(null)}>
-              No, lascia stare
+              No, leave it
             </button>
           </div>
         </div>
@@ -264,12 +263,12 @@ export function DailyWordsPage() {
 
       {nothingLeft && (
         <p className={styles.problem}>
-          Per oggi non ho altre parole nuove di quel tipo da darti: hai finito la scorta.
+          No more new words of that kind today — you have been through them all.
         </p>
       )}
 
       <p className={styles.footnote}>
-        Le parole segnate come imparate non tornano domani, finché ce ne sono di nuove.
+        Words you mark as learned will not come back tomorrow, as long as new ones remain.
       </p>
     </div>
   );

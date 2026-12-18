@@ -10,6 +10,11 @@ import {
   today,
   translateLine,
 } from "@/services/translation/TranslationService";
+import {
+  langPair,
+  learnerLanguage,
+  setLearnerLanguage,
+} from "@/services/translation/learnerLanguage";
 
 /** A reply shaped like the service's own, so the parsing is exercised for real. */
 function reply(body: unknown, status = 200) {
@@ -90,7 +95,10 @@ describe("translate · asking for a line", () => {
     const fetchImpl = vi.fn(() => reply(GOOD));
     await translateLine("I was completely soaked.", fetchImpl as never);
     expect(cachedTranslation("  I WAS   completely soaked.  ")).toBe("Ero completamente fradicia.");
-    expect(cacheKey(" The  Dog ")).toBe("the dog");
+    // The language rides in the key: the same line in Spanish is a different
+    // answer, and must not be served from an Italian lookup.
+    expect(cacheKey(" The  Dog ")).toBe("it:the dog");
+    expect(cacheKey("The dog", "es")).toBe("es:the dog");
   });
 
   it("says it is offline rather than failing, and still answers from the device", async () => {
@@ -205,3 +213,27 @@ describe("translate · the daily limit", () => {
   });
 });
 
+
+describe("whose language the answer comes back in", () => {
+  it("asks English into her own language", () => {
+    expect(langPair("es")).toBe("en|es");
+    expect(langPair("it")).toBe("en|it");
+  });
+
+  it("falls back rather than asking for a language nobody offers", () => {
+    expect(langPair("xx")).toBe("en|it");
+  });
+
+  it("keeps the choice once she makes it", () => {
+    setLearnerLanguage("es");
+    expect(learnerLanguage()).toBe("es");
+    setLearnerLanguage("it");
+    expect(learnerLanguage()).toBe("it");
+  });
+
+  it("refuses a language it cannot actually translate into", () => {
+    setLearnerLanguage("it");
+    setLearnerLanguage("klingon");
+    expect(learnerLanguage()).toBe("it");
+  });
+});
