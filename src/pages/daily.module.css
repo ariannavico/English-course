@@ -231,3 +231,23 @@
   border-radius: 10px;
   cursor: pointer;
 }
+
+/* The Italian of the word waits behind a tap: reaching the sense through the
+   English sentence is the whole exercise, and a label short-circuits it. */
+.italian {
+  margin: 8px 0 0;
+  font-size: 16px;
+  color: #2f6b45;
+}
+
+.revealIt {
+  margin-top: 8px;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted, #6b7785);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}

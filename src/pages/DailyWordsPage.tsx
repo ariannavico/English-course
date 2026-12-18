@@ -49,6 +49,10 @@ export function DailyWordsPage() {
   const [translating, setTranslating] = useState<string | null>(null);
   const [failures, setFailures] = useState<Record<string, TranslateFailure>>({});
   const [askFor, setAskFor] = useState<DailyWord | null>(null);
+  // The Italian of the word itself is out of sight by default: the point is
+  // to reach the meaning through English and through the sentence, not to
+  // read a label. It is one tap away for when that genuinely fails.
+  const [showIt, setShowIt] = useState<string[]>([]);
   const [quotaOver, setQuotaOver] = useState(() => isQuotaExhausted());
 
   // Reading the whole reference is not free, and nothing about it changes
@@ -166,8 +170,25 @@ export function DailyWordsPage() {
                 </button>
               </div>
 
-              <p className={styles.meaning}>{word.it}</p>
-              {word.en && <p className={styles.definition}>{word.en}</p>}
+              {word.en ? (
+                <p className={styles.meaning}>{word.en}</p>
+              ) : (
+                <p className={styles.definition}>
+                  Che cosa vuol dire? Traduci la frase qui sotto e guardala in contesto.
+                </p>
+              )}
+
+              {showIt.includes(word.id) ? (
+                <p className={styles.italian}>{word.it}</p>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.revealIt}
+                  onClick={() => setShowIt((ids) => [...ids, word.id])}
+                >
+                  non ci arrivo — mostra l'italiano
+                </button>
+              )}
 
               <div className={styles.exampleBlock}>
                 <p className={styles.example}>{word.example}</p>
