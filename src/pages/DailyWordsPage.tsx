@@ -49,10 +49,6 @@ export function DailyWordsPage() {
   const [translating, setTranslating] = useState<string | null>(null);
   const [failures, setFailures] = useState<Record<string, TranslateFailure>>({});
   const [askFor, setAskFor] = useState<DailyWord | null>(null);
-  // The Italian of the word itself is out of sight by default: the point is
-  // to reach the meaning through English and through the sentence, not to
-  // read a label. It is one tap away for when that genuinely fails.
-  const [showIt, setShowIt] = useState<string[]>([]);
   const [quotaOver, setQuotaOver] = useState(() => isQuotaExhausted());
 
   // Reading the whole reference is not free, and nothing about it changes
@@ -170,25 +166,7 @@ export function DailyWordsPage() {
                 </button>
               </div>
 
-              {word.en ? (
-                <p className={styles.meaning}>{word.en}</p>
-              ) : (
-                <p className={styles.definition}>
-                  Che cosa vuol dire? Traduci la frase qui sotto e guardala in contesto.
-                </p>
-              )}
-
-              {showIt.includes(word.id) ? (
-                <p className={styles.italian}>{word.it}</p>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.revealIt}
-                  onClick={() => setShowIt((ids) => [...ids, word.id])}
-                >
-                  non ci arrivo — mostra l'italiano
-                </button>
-              )}
+              {word.en && <p className={styles.meaning}>{word.en}</p>}
 
               <div className={styles.exampleBlock}>
                 <p className={styles.example}>{word.example}</p>
@@ -210,16 +188,13 @@ export function DailyWordsPage() {
                 onClick={() => askToTranslate(word)}
                 disabled={translating === word.id || (quotaOver && !word.exampleIt && !shown)}
               >
-                {translating === word.id
-                  ? "Traduco…"
-                  : shown
-                    ? "Nascondi la traduzione"
-                    : "Traduci la frase"}
+                {translating === word.id ? "Traduco…" : shown ? "Nascondi" : "Translate"}
               </button>
 
               {shown && (
                 <p className={styles.translated}>
                   {shown}
+                  <span className={styles.italian}>{word.word} · {word.it}</span>
                   <span className={styles.source}>
                     {word.exampleIt ? "traduzione nostra" : `traduzione automatica · ${TRANSLATOR_NAME}`}
                   </span>
