@@ -33,8 +33,8 @@ export function onPhone(device: Device): boolean {
  */
 export function dictationHint(device: Device): string {
   return onPhone(device)
-    ? "Tocca il microfono 🎤 sulla tastiera e ripeti la frase: le parole compaiono qui."
-    : "Scrivi quello che hai ripetuto, oppure detta se la tastiera lo permette.";
+    ? "Tap the microphone 🎤 on your keyboard and say the sentence: the words appear here."
+    : "Type what you repeated, or dictate it if your keyboard lets you.";
 }
 
 /** Nothing to judge until she has actually said something. */

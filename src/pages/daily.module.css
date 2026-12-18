@@ -7,7 +7,7 @@
 .counter {
   margin: 4px 0 16px;
   font-size: 15px;
-  color: var(--muted, #52606d);
+  color: var(--text-muted);
 }
 
 .list {
@@ -20,23 +20,23 @@
 }
 
 .card {
-  border: 1px solid var(--line, #d8dee9);
+  border: 1px solid var(--border);
   border-radius: 16px;
   padding: 16px;
-  background: var(--card, #fff);
+  background: var(--surface);
 }
 
 /* Learned is a quiet state, not a reward to chase: it steps back, nothing more. */
 .known {
-  background: #f6fbf7;
-  border-color: #bfe3c9;
+  background: var(--success-soft);
+  border-color: var(--success);
 }
 
 .kind {
   font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted, #6b7785);
+  color: var(--text-muted);
 }
 
 .wordRow {
@@ -57,16 +57,16 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  border: 1px solid var(--line, #d8dee9);
-  background: #fff;
-  color: #2563eb;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--primary);
   cursor: pointer;
   display: grid;
   place-items: center;
 }
 
 .say:disabled {
-  color: #9aa5b1;
+  color: var(--text-subtle);
   cursor: default;
 }
 
@@ -79,13 +79,13 @@
 .definition {
   margin: 0;
   font-size: 14px;
-  color: var(--muted, #6b7785);
+  color: var(--text-muted);
 }
 
 .exampleBlock {
   margin: 12px 0 10px;
   padding: 10px 12px;
-  background: var(--soft, #f4f6fa);
+  background: var(--bg);
   border-radius: 10px;
 }
 
@@ -101,7 +101,7 @@
   gap: 5px;
   font: inherit;
   font-size: 13px;
-  color: #2563eb;
+  color: var(--primary);
   background: none;
   border: 0;
   padding: 0;
@@ -113,15 +113,15 @@
   padding: 10px;
   font: inherit;
   font-weight: 600;
-  color: #1f2933;
-  background: #fff;
-  border: 1px solid var(--line, #d8dee9);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 10px;
   cursor: pointer;
 }
 
 .translate:disabled {
-  color: #9aa5b1;
+  color: var(--text-subtle);
   cursor: default;
 }
 
@@ -135,13 +135,13 @@
   display: block;
   margin-top: 2px;
   font-size: 12px;
-  color: var(--muted, #6b7785);
+  color: var(--text-muted);
 }
 
 .problem {
   margin: 10px 0 0;
   font-size: 14px;
-  color: #a4341f;
+  color: var(--danger);
 }
 
 .learn,
@@ -156,23 +156,23 @@
 }
 
 .learn {
-  color: #fff;
-  background: #2563eb;
+  color: var(--primary-contrast);
+  background: var(--primary);
   border: 0;
 }
 
 .unlearn {
-  color: #2f6b45;
-  background: #fff;
-  border: 1px solid #bfe3c9;
+  color: var(--success);
+  background: var(--surface);
+  border: 1px solid var(--success);
 }
 
 .consent {
   margin-top: 18px;
   padding: 14px;
-  border: 1px solid #f0d8a8;
+  border: 1px solid var(--warning);
   border-radius: 12px;
-  background: #fffaf0;
+  background: var(--warning-soft);
   font-size: 15px;
 }
 
@@ -192,20 +192,20 @@
 }
 
 .consentYes {
-  color: #fff;
-  background: #2563eb;
+  color: var(--primary-contrast);
+  background: var(--primary);
   border: 0;
 }
 
 .consentNo {
-  background: #fff;
-  border: 1px solid var(--line, #d8dee9);
+  background: var(--surface);
+  border: 1px solid var(--border);
 }
 
 .footnote {
   margin-top: 18px;
   font-size: 13px;
-  color: var(--muted, #6b7785);
+  color: var(--text-muted);
 }
 
 /* Two verdicts side by side: studied it now, or knew it already. */
@@ -225,9 +225,9 @@
   flex: none;
   padding: 12px 14px;
   font: inherit;
-  color: var(--muted, #52606d);
-  background: #fff;
-  border: 1px solid var(--line, #d8dee9);
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 10px;
   cursor: pointer;
 }
@@ -238,5 +238,5 @@
   display: block;
   margin-top: 4px;
   font-size: 15px;
-  color: #2f6b45;
+  color: var(--success);
 }

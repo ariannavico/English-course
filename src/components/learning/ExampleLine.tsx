@@ -104,14 +104,14 @@ export function ExampleLine({
                 void run();
               }}
             >
-              Va bene, traduci
+              Yes, translate
             </button>
             <button
               type="button"
               className={styles.consentNo}
               onClick={() => setAskConsent(false)}
             >
-              No, lascia stare
+              No, leave it
             </button>
           </div>
         </div>

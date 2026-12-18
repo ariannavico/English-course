@@ -14,7 +14,7 @@ export interface SpeechDiagnostics {
   englishVoices: string[];
   chosenVoice: string | null;
   lastSpoken: string | null;
-  lastEvent: "nessuno" | "start" | "end" | "error";
+  lastEvent: "none" | "start" | "end" | "error";
   lastError: string | null;
   engine: { speaking: boolean; pending: boolean; paused: boolean };
   /**
@@ -112,7 +112,7 @@ export class SpeechService {
   private pendingStart: ReturnType<typeof setTimeout> | null = null;
 
   /* What happened last, kept only so the UI can report a silent engine. */
-  private lastEvent: SpeechDiagnostics["lastEvent"] = "nessuno";
+  private lastEvent: SpeechDiagnostics["lastEvent"] = "none";
   private lastError: string | null = null;
   private lastSpoken: string | null = null;
   private chosenVoice: string | null = null;
@@ -269,7 +269,7 @@ export class SpeechService {
       this.chosenVoice = null;
     }
     this.lastSpoken = text;
-    this.lastEvent = "nessuno";
+    this.lastEvent = "none";
     this.lastError = null;
 
     const done = () => {

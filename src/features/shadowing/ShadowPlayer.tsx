@@ -661,7 +661,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     <div className={styles.player}>
       <div className={styles.playerHead}>
         <button type="button" className={styles.back} onClick={onExit}>
-          ← Tutti i testi
+          ← All texts
         </button>
         <span className={styles.counter}>
           {order.length === deck.lines.length ? "Sentence" : "Hard sentence"} {position + 1} of{" "}
@@ -714,14 +714,14 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           </p>
           <div className={styles.consentButtons}>
             <button type="button" className={styles.consentYes} onClick={agreeAndTranslate}>
-              Va bene, traduci
+              Yes, translate
             </button>
             <button
               type="button"
               className={styles.consentNo}
               onClick={() => setAskConsent(false)}
             >
-              No, lascia stare
+              No, leave it
             </button>
           </div>
         </div>
@@ -756,7 +756,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
       <div className={styles.transport}>
         <TransportButton
           icon="prev"
-          caption="Precedente"
+          caption="Previous"
           title="Go back a sentence and hear it again"
           onClick={() => goTo(position - 1)}
           disabled={position === 0}
@@ -854,7 +854,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
 
       {micError && (
         <p className={styles.micWhy}>
-          <strong>Microfono:</strong> {explainMicError(micError)}{" "}
+          <strong>Microphone:</strong> {explainMicError(micError)}{" "}
           <code className={styles.micCode}>{micError}</code>
         </p>
       )}

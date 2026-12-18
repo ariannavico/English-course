@@ -145,20 +145,20 @@
   transform: translateY(1px);
 }
 .again {
-  color: #c0392b;
-  border-color: #e6b3ac;
+  color: var(--danger);
+  border-color: var(--danger);
 }
 .hard {
-  color: #b9770e;
-  border-color: #e8cfa0;
+  color: var(--warning);
+  border-color: var(--warning);
 }
 .good {
-  color: #2d7d46;
-  border-color: #aad6b8;
+  color: var(--success);
+  border-color: var(--success);
 }
 .easy {
-  color: #2b6cb0;
-  border-color: #a9c6e6;
+  color: var(--primary);
+  border-color: var(--primary);
 }
 
 @media (max-width: 460px) {

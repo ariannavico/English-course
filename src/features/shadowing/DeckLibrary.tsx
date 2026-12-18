@@ -70,7 +70,7 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Es. Intervista a Greta"
+                placeholder="e.g. Interview with Greta"
               />
             </label>
             <label className={styles.field}>
@@ -79,7 +79,7 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
                 type="text"
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
-                placeholder="Es. podcast, canzone, YouTube"
+                placeholder="e.g. podcast, song, YouTube"
               />
             </label>
           </div>

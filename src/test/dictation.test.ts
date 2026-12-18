@@ -16,13 +16,13 @@ describe("repeating by dictation — knowing whose keyboard has a microphone", (
 
   it("points her at the keyboard's own microphone on a phone", () => {
     const hint = dictationHint({ userAgent: "iPhone" });
-    expect(hint).toContain("tastiera");
+    expect(hint).toContain("keyboard");
     expect(hint).toContain("🎤");
   });
 
   it("does not promise a microphone where the keyboard has none", () => {
     const hint = dictationHint({ userAgent: "Mozilla/5.0 (Macintosh)" });
-    expect(hint).toContain("Scrivi");
+    expect(hint).toContain("Type");
   });
 
   it("judges nothing until something was said", () => {

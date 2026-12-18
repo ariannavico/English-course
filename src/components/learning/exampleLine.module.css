@@ -40,7 +40,7 @@
 .translateError {
   margin: 0;
   font-size: 0.78rem;
-  color: var(--danger, #c0392b);
+  color: var(--danger, var(--danger));
 }
 
 .consent {
@@ -74,7 +74,7 @@
 
 .consentYes {
   background: var(--primary, #3b5bdb);
-  color: #fff;
+  color: var(--primary-contrast);
 }
 
 .consentNo {
