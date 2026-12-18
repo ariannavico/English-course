@@ -6,6 +6,7 @@ describe("navigation structure", () => {
     expect(navItems.map((i) => i.to)).toEqual([
       "/dashboard",
       "/explore",
+      "/daily",
       "/review",
       "/shadow",
     ]);

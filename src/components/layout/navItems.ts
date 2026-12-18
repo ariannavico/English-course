@@ -20,6 +20,7 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { to: "/dashboard", label: "Dashboard", icon: "monitor", mobile: true },
   { to: "/explore", label: "Explore", icon: "book", mobile: true },
-  { to: "/review", label: "Ripasso", icon: "repeat", group: "Allenamento", mobile: true },
+  { to: "/daily", label: "Parole del giorno", icon: "sun", group: "Allenamento", mobile: true },
+  { to: "/review", label: "Ripasso", icon: "repeat", mobile: true },
   { to: "/shadow", label: "Ascolta e ripeti", icon: "mic", mobile: true },
 ];

@@ -61,6 +61,10 @@ export const router = createBrowserRouter([
         lazy: lazyRoute(() => import("@/pages/ExplorePage"), (m) => m.ExplorePage),
       },
       {
+        path: "daily",
+        lazy: lazyRoute(() => import("@/pages/DailyWordsPage"), (m) => m.DailyWordsPage),
+      },
+      {
         path: "review",
         lazy: lazyRoute(() => import("@/pages/ReviewPage"), (m) => m.ReviewPage),
       },
