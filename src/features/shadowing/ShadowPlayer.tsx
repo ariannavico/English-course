@@ -23,7 +23,6 @@ import {
   MIC_SETTLE_MS,
 } from "./handsFree";
 import { scoreAttempt, type LineScore } from "./score";
-import { dictationHint, onPhone, readyToJudge } from "./dictation";
 import { CLEARED_AT, type DeckProgress, type ShadowDeck } from "./types";
 import styles from "./shadowing.module.css";
 
@@ -103,6 +102,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     pauseSpeaking,
     resumeSpeaking,
     listening,
+    hearing,
     transcript,
     finalTranscript,
     settled,
@@ -240,47 +240,6 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
     },
     [order, deck.id, deck.lines.length, stopSpeaking],
   );
-
-  // ——— Repeating by dictation: the way that works on her phone ———
-  //
-  // Her iPhone gives this page silence at the lowest level there is, so the
-  // microphone road is closed there however it is driven. The keyboard's own
-  // dictation is a different machine and still open, and the scoring never
-  // cared where the words came from.
-  const device = {
-    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent,
-    maxTouchPoints: typeof navigator === "undefined" ? 0 : navigator.maxTouchPoints,
-  };
-  const phone = onPhone(device);
-  const [dictated, setDictated] = useState("");
-
-  // A new line deserves an empty box, never the last line's words.
-  useEffect(() => {
-    setDictated("");
-  }, [lineIndex]);
-
-  const feedbackRef = useRef<HTMLDivElement | null>(null);
-
-  function judgeDictated() {
-    const said = dictated.trim();
-    if (!readyToJudge(said)) return;
-    stopSpeaking();
-    setAttempting(false);
-    const result = scoreAttempt(line, said);
-    setScore(result);
-    setRevealed(true);
-    setProgress(shadowDeckService.recordAttempt(deck.id, lineIndex, result.accuracy));
-    // Dictating means the keyboard is up, and the verdict lands behind it.
-    // Putting it away and bringing the verdict to her is the difference
-    // between an answer and an answer she has to go looking for.
-    if (typeof document !== "undefined") {
-      const focused = document.activeElement;
-      if (focused instanceof HTMLElement) focused.blur();
-    }
-    window.setTimeout(() => {
-      feedbackRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-    }, 60);
-  }
 
   function toggleMic() {
     if (listening) {
@@ -549,7 +508,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           ← All texts
         </button>
         <div className={styles.summary}>
-          <h2>Fine del giro</h2>
+          <h2>End of the round</h2>
           {/* A dead microphone reads the deck to the end, so THIS is the screen
               she lands on when it fails. The reason has to be here too, or it
               is shown only where she never arrives. */}
@@ -614,7 +573,8 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
       >
         <span className={styles.drivingState} aria-live="polite">
           {phase === "say" && "Listen"}
-          {phase === "listen" && (canListen ? "Speak now" : "Say it out loud")}
+          {phase === "listen" &&
+            (!canListen ? "Say it out loud" : hearing ? "Speak now" : "Opening the microphone…")}
           {phase === "judge" && "Checking"}
         </span>
         <p className={`${styles.drivingLine} ${lineSize}`}>{shown}</p>
@@ -670,7 +630,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
       </div>
       <ProgressBar
         value={((position + 1) / order.length) * 100}
-        label={`Frase ${position + 1} di ${order.length}`}
+        label={`Sentence ${position + 1} of ${order.length}`}
       />
 
       <div className={styles.lineBox}>
@@ -708,9 +668,9 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
       {askConsent && (
         <div className={styles.consent}>
           <p className={styles.consentText}>
-            Per tradurre la frase intera serve un servizio esterno: la frase viene inviata a{" "}
-            {TRANSLATOR_NAME} (gratuito, senza account). Tutto il resto dell'app resta sul tuo
-            dispositivo, e la traduzione parte solo quando la chiedi tu.
+            Translating the whole sentence needs an outside service: the sentence is sent to{" "}
+            {TRANSLATOR_NAME} (free, no account). Everything else in the app stays on your
+            device, and nothing is sent unless you ask for it.
           </p>
           <div className={styles.consentButtons}>
             <button type="button" className={styles.consentYes} onClick={agreeAndTranslate}>
@@ -747,7 +707,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           {translateError === "offline"
             ? "No connection, so no translation. Sentences already translated are still here."
             : translateError === "quota"
-              ? `${TRANSLATOR_NAME} ha finito le traduzioni gratuite per oggi. Riprova domani.`
+              ? `${TRANSLATOR_NAME} has run out of free translations for today. Try again tomorrow.`
               : "That translation did not come through. Try again shortly."}
         </p>
       )}
@@ -766,7 +726,7 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           caption={playing ? "Pause" : paused ? "Resume" : "Listen"}
           title={
             playing
-              ? "Metti in pausa"
+              ? "Pause"
               : paused
                 ? "Pick up where it stopped"
                 : "Play this sentence"
@@ -779,8 +739,18 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         {canListen && (
           <TransportButton
             icon="mic"
-            caption={listening ? "Done" : "Repeat"}
-            title={listening ? "Tap when you have finished speaking" : "Record your repetition"}
+            // The microphone takes a moment to open, and words said into that
+            // moment are lost — which is how a line came back without its
+            // first word. So the button does not claim to be recording until
+            // it is: "Wait" is the honest caption for those milliseconds.
+            caption={listening ? (hearing ? "Done" : "Wait…") : "Repeat"}
+            title={
+              listening
+                ? hearing
+                  ? "Tap when you have finished speaking"
+                  : "Opening the microphone — start when this says Done"
+                : "Record your repetition"
+            }
             onClick={toggleMic}
             tone={listening ? "recording" : "record"}
             big
@@ -821,28 +791,22 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
         </button>
       </div>
 
-      <div className={styles.dictate}>
-        <p className={styles.dictateHint}>
-          <strong>Repeat by dictating</strong>
-          <span>{dictationHint(device)}</span>
-        </p>
-        <textarea
-          className={styles.dictateBox}
-          value={dictated}
-          onChange={(e) => setDictated(e.target.value)}
-          placeholder={phone ? "🎤 then speak…" : "what you repeated…"}
-          rows={2}
-          aria-label="What you repeated"
-        />
-        <button
-          type="button"
-          className={styles.dictateGo}
-          onClick={judgeDictated}
-          disabled={!readyToJudge(dictated)}
-        >
-          Check what I said
-        </button>
-      </div>
+      {/* The verdict sits directly under the controls, where her eyes already
+          are when she stops the microphone — not at the foot of the page,
+          where it had to be scrolled to before it could be read. */}
+      {score && (
+        <div className={styles.feedback}>
+          <div className={`${styles.verdict} ${VERDICT[score.verdict].cls}`}>
+            {VERDICT[score.verdict].label} · {Math.round(score.accuracy * 100)}%
+          </div>
+          {(finalTranscript || transcript) && (
+            <p className={styles.heard}>I heard: “{finalTranscript || transcript}”</p>
+          )}
+          {score.extra.length > 0 && (
+            <p className={styles.extra}>Extra: {score.extra.join(" · ")}</p>
+          )}
+        </div>
+      )}
 
       <button type="button" className={styles.hfStart} onClick={startHandsFree}>
         <Icon name="repeat" size={24} />
@@ -885,20 +849,6 @@ export function ShadowPlayer({ deck, onExit }: ShadowPlayerProps) {
           {whyNoRecognition(surroundings())} You can still listen and say it out loud, then
           move on.
         </p>
-      )}
-
-      {score && (
-        <div className={styles.feedback} ref={feedbackRef}>
-          <div className={`${styles.verdict} ${VERDICT[score.verdict].cls}`}>
-            {VERDICT[score.verdict].label} · {Math.round(score.accuracy * 100)}%
-          </div>
-          {(finalTranscript || transcript) && (
-            <p className={styles.heard}>Ho sentito: “{finalTranscript || transcript}”</p>
-          )}
-          {score.extra.length > 0 && (
-            <p className={styles.extra}>In più: {score.extra.join(" · ")}</p>
-          )}
-        </div>
       )}
 
       <div className={styles.options}>
