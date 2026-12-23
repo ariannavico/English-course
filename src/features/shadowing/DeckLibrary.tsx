@@ -48,7 +48,7 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
   }
 
   function remove(deck: ShadowDeck) {
-    if (!window.confirm(`Eliminare “${deck.title}”? I progressi su questo testo andranno persi.`)) {
+    if (!window.confirm(`Delete “${deck.title}”? Your progress on this text goes with it.`)) {
       return;
     }
     shadowDeckService.remove(deck.id);
@@ -129,8 +129,8 @@ export function DeckLibrary({ decks, onOpen, onChange }: DeckLibraryProps) {
                     type="button"
                     className={styles.deckDelete}
                     onClick={() => remove(deck)}
-                    aria-label={`Elimina ${deck.title}`}
-                    title="Elimina"
+                    aria-label={`Delete ${deck.title}`}
+                    title="Delete"
                   >
                     <Icon name="close" size={16} />
                   </button>

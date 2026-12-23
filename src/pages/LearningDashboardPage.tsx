@@ -107,7 +107,7 @@ export function LearningDashboardPage() {
               {STUDY_READY.has(s.section) ? (
                 <>
                   {s.completed}/{s.total} done
-                  {s.inProgress > 0 && <span> · {s.inProgress} in corso</span>}
+                  {s.inProgress > 0 && <span> · {s.inProgress} in progress</span>}
                 </>
               ) : (
                 <span>Study coming — for now you can browse it</span>
