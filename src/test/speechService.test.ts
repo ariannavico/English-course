@@ -464,13 +464,16 @@ describe("SpeechService — one live session, and no ghosts", () => {
   });
 
   it("ignores a dead session's events, which used to tear down the live one", () => {
+    vi.stubGlobal("SpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", StubbornRecognition);
     const service = new SpeechService();
     const heard: string[] = [];
     service.listen({ onResult: () => {}, onEnd: () => heard.push("first ended") });
-    const first = AbortingRecognition.last;
+    const rec = StubbornRecognition.last;
+    // The second turn is waiting for a microphone the first has not let go of,
+    // so the handlers still answer for the turn that is over.
     service.listen({ onResult: () => {}, onEnd: () => heard.push("second ended") });
-    // The superseded session dies late, as an aborted one on an iPhone does.
-    first?.failWith("aborted");
+    rec?.letGo();
     expect(heard).toEqual([]);
   });
 
@@ -487,12 +490,14 @@ describe("SpeechService — one live session, and no ghosts", () => {
   });
 
   it("never reports a dead session's failure as the learner's problem", () => {
+    vi.stubGlobal("SpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", StubbornRecognition);
     const service = new SpeechService();
     service.listen({ onResult: () => {} });
-    const first = AbortingRecognition.last;
+    const rec = StubbornRecognition.last;
     const errors: string[] = [];
     service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
-    first?.failWith("not-allowed");
+    rec?.onerror?.({ error: "not-allowed" });
     expect(errors).toEqual([]);
   });
 });
@@ -756,7 +761,7 @@ describe("SpeechService — not speaking over the microphone, nor rushing it aft
   });
 });
 
-describe("SpeechService — one recogniser on the phone, which is what it answers", () => {
+describe("SpeechService — one recogniser, on every machine", () => {
   beforeEach(() => {
     StubbornRecognition.last = null;
     vi.stubGlobal("SpeechRecognition", StubbornRecognition);
@@ -775,14 +780,19 @@ describe("SpeechService — one recogniser on the phone, which is what it answer
     expect(StubbornRecognition.last).toBe(first);
   });
 
-  it("still builds a fresh one on a desktop, which has never had the fault", () => {
+  it("keeps the same one on a desktop too, which used to go deaf after a few lines", () => {
+    // The desktop built a new one per line, because it had never shown the
+    // fault — and then it did: after a handful of lines it stopped hearing,
+    // and only a reload brought it back. A reload throws away the pile of
+    // recognisers; one object never makes a pile.
     vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh)", maxTouchPoints: 0 });
     const service = new SpeechService();
     service.listen({ onResult: () => {} });
     const first = StubbornRecognition.last;
     first?.letGo();
     service.listen({ onResult: () => {} });
-    expect(StubbornRecognition.last).not.toBe(first);
+    expect(StubbornRecognition.last).toBe(first);
+    expect(first?.starts).toBe(2);
   });
 
   it("gives the reused one this turn's ears, not the last turn's", () => {
@@ -797,5 +807,91 @@ describe("SpeechService — one recogniser on the phone, which is what it answer
     rec?.onresult?.({ results: [Object.assign([{ transcript: "hello" }], { isFinal: true })] });
     expect(newer).toEqual(["hello"]);
     expect(older).toEqual([]);
+  });
+});
+
+/**
+ * A recogniser that refuses to start while it is still running — which is what
+ * the one shared recogniser does when a turn ended without the engine saying
+ * so. Refusing is not a broken microphone, and must not be shown as one.
+ */
+class BusyRecognition {
+  static last: BusyRecognition | null = null;
+  lang = "";
+  interimResults = false;
+  continuous = false;
+  maxAlternatives = 1;
+  onresult: ((e: unknown) => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror: ((e: { error: string }) => void) | null = null;
+  onaudiostart: (() => void) | null = null;
+  live = false;
+  starts = 0;
+
+  constructor() {
+    BusyRecognition.last = this;
+  }
+  start() {
+    if (this.live) throw new Error("InvalidStateError");
+    this.live = true;
+    this.starts += 1;
+  }
+  stop() {
+    this.live = false;
+  }
+  abort() {
+    this.live = false;
+  }
+  letGo() {
+    this.live = false;
+    this.onend?.();
+  }
+}
+
+describe("SpeechService — a recogniser that is still busy is not a broken microphone", () => {
+  beforeEach(() => {
+    BusyRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", BusyRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", BusyRecognition);
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh)", maxTouchPoints: 0 });
+    vi.stubGlobal("speechSynthesis", new StuckSynth());
+  });
+
+  it("shuts the stuck one and comes back, rather than crying start-failed", () => {
+    vi.useFakeTimers();
+    try {
+      const service = new SpeechService();
+      const errors: string[] = [];
+      service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
+      const rec = BusyRecognition.last;
+      // The turn is over for us, but the engine never said so: the slot looks
+      // free, and the next start lands on a recogniser that is still running.
+      service.listen({ onResult: () => {}, onError: (c) => errors.push(c) });
+      vi.advanceTimersByTime(1500); // the wait for a goodbye that never comes
+      vi.advanceTimersByTime(400); // and the one retry after forcing it shut
+      expect(errors).toEqual([]);
+      expect(rec?.starts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("SpeechService — saying when the microphone is actually open", () => {
+  beforeEach(() => {
+    StubbornRecognition.last = null;
+    vi.stubGlobal("SpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("webkitSpeechRecognition", StubbornRecognition);
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh)", maxTouchPoints: 0 });
+    vi.stubGlobal("speechSynthesis", new StuckSynth());
+  });
+
+  it("passes the moment sound starts reaching it, so nobody speaks into the gap", () => {
+    const service = new SpeechService();
+    let open = false;
+    service.listen({ onResult: () => {}, onAudioStart: () => (open = true) });
+    expect(open).toBe(false); // asked for, not yet given
+    StubbornRecognition.last?.onaudiostart?.();
+    expect(open).toBe(true);
   });
 });

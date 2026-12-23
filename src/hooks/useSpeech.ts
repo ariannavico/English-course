@@ -6,8 +6,20 @@ import { speechService, type RecognitionHandle } from "@/services/speech/SpeechS
  * and a listen loop that streams the transcript into `transcript`. Cleans up any
  * active recognition/utterance on unmount.
  */
+/** How long to wait for an engine to say the microphone is open. */
+const AUDIO_ANNOUNCE_GRACE_MS = 800;
+
 export function useSpeech() {
   const [listening, setListening] = useState(false);
+  /**
+   * The microphone is not merely asked for, it is open and taking sound.
+   *
+   * Between the two there are a few hundred milliseconds in which nothing is
+   * recorded. A learner who starts the moment the button turns red loses her
+   * first word to that gap — "'Cause you know I'd walk" came back as "you
+   * know it walk" — so the screen must not say "speak" until this is true.
+   */
+  const [hearing, setHearing] = useState(false);
   const [transcript, setTranscript] = useState("");
   // What the learner actually said, complete — only this is worth judging.
   const [finalTranscript, setFinalTranscript] = useState("");
@@ -23,6 +35,8 @@ export function useSpeech() {
   const [speaking, setSpeaking] = useState(false);
   const [paused, setPaused] = useState(false);
   const handleRef = useRef<RecognitionHandle | null>(null);
+  /** Falls back to "assume it is open" for an engine that never announces it. */
+  const audioWatch = useRef<number | null>(null);
 
   const canSpeak = speechService.canSpeak();
   const canListen = speechService.canListen();
@@ -79,11 +93,18 @@ export function useSpeech() {
     handleRef.current?.stop();
     handleRef.current = null;
     setListening(false);
+    setHearing(false);
   }, []);
 
   const startListening = useCallback(() => {
+    // Never leave a session behind. One that is simply dropped is never
+    // closed by anyone, and on a desktop it does not close itself: it holds
+    // the microphone until the page is reloaded.
+    handleRef.current?.stop();
+    handleRef.current = null;
     setTranscript("");
     setFinalTranscript("");
+    setHearing(false);
     const handle = speechService.listen({
       onResult: (t) => {
         setTranscript(t);
@@ -94,22 +115,34 @@ export function useSpeech() {
         setFinalTranscript(t);
         setSettled((n) => n + 1);
       },
+      onAudioStart: () => setHearing(true),
       onEnd: () => {
         handleRef.current = null;
         setListening(false);
+        setHearing(false);
       },
       onError: (code) => {
         setMicError(code);
         handleRef.current = null;
         setListening(false);
+        setHearing(false);
       },
     });
     handleRef.current = handle;
     setListening(handle !== null);
+    // Not every engine announces the open microphone. Rather than leave her
+    // waiting for a word that never comes, assume it is listening after a
+    // moment — long enough that where the announcement DOES come, it wins.
+    if (audioWatch.current != null) window.clearTimeout(audioWatch.current);
+    audioWatch.current = window.setTimeout(() => {
+      audioWatch.current = null;
+      if (handleRef.current === handle) setHearing(true);
+    }, AUDIO_ANNOUNCE_GRACE_MS);
   }, []);
 
   useEffect(() => {
     return () => {
+      if (audioWatch.current != null) window.clearTimeout(audioWatch.current);
       handleRef.current?.stop();
       speechService.stopSpeaking();
     };
@@ -125,6 +158,7 @@ export function useSpeech() {
     pauseSpeaking,
     resumeSpeaking,
     listening,
+    hearing,
     transcript,
     finalTranscript,
     settled,

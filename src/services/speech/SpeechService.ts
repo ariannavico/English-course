@@ -65,6 +65,9 @@ const SPEECH_SETTLE_MS = 900;
 /** How long to wait for a closing session to report that it has let go. */
 const RECOGNITION_RELEASE_MS = 1500;
 
+/** How long to leave a recogniser that refused to start before trying again. */
+const RESTART_AFTER_BUSY_MS = 300;
+
 const KEEPALIVE_MS = 10_000;
 
 /** Stop an utterance we have given up on from reporting back. */
@@ -91,20 +94,33 @@ export class SpeechService {
   private recSession = 0;
   /** Sessions where sound actually reached the microphone. */
   private recAudio = 0;
-  /** The engine session that currently holds the microphone, if any. */
-  private recOpen: RecognitionHandle | null = null;
+  /**
+   * The session that currently holds the microphone, tagged with its number.
+   *
+   * The tag says WHICH microphone a report is about. Without it, a goodbye
+   * arriving late from a finished turn emptied the slot while a later turn
+   * was using it — and the turn after that, seeing the slot free, opened a
+   * second microphone over a live one instead of waiting its go.
+   */
+  private recOpen: (RecognitionHandle & { session: number }) | null = null;
   /** A start that is waiting for the microphone to come free. */
   private recWaiting: (() => void) | null = null;
   /** No microphone before this moment: the voice has only just stopped. */
   private recQuietUntil = 0;
   /**
-   * The one recogniser her phone will answer, kept for the whole visit.
+   * The one recogniser, kept for the whole visit, on every machine.
    *
    * Measured on her iPhone, not reasoned: five listens reusing one recogniser
    * were heard, and five listens each building a fresh one were not — which
    * is what the trainer did, once per line, and why it heard her first
    * sentence and then nothing all day. The blogs say the opposite; her phone
    * outranks them.
+   *
+   * The desktop was left building one per line, because it had never shown the
+   * fault. Then it did: after a handful of lines it stopped hearing, and only
+   * a reload brought it back. A reload is the clue — what it throws away is
+   * the pile of recognisers we left behind. One object cannot pile up, and it
+   * cannot be started a second time over itself without saying so.
    */
   private recShared: SpeechRecognitionLike | null = null;
 
@@ -219,11 +235,10 @@ export class SpeechService {
     // Speaking over an open microphone is what silences recognition for the
     // rest of the run, so the microphone is closed here, by us, before a word
     // is said — rather than left to be run over.
-    const openMic = this.recOpen;
-    if (openMic) {
-      this.recOpen = null;
-      openMic.stop();
-    }
+    // The slot is NOT cleared here: the session's own goodbye clears it, and
+    // until it arrives the next listen must wait rather than open a second
+    // microphone over this one.
+    this.recOpen?.stop();
 
     // Drop anything already queued up by us, then clear the engine.
     this.userPaused = false;
@@ -481,6 +496,14 @@ export class SpeechService {
     onResult: (transcript: string, isFinal: boolean) => void;
     /** The complete transcript, once recognition has stopped. */
     onSettled?: (transcript: string) => void;
+    /**
+     * Sound is reaching the microphone NOW. A few hundred milliseconds pass
+     * between asking for the microphone and the microphone existing, and words
+     * said inside that gap are not recorded anywhere — which is why a line
+     * came back missing exactly its first word. Only the caller can turn that
+     * into something useful: it is what tells the learner when to begin.
+     */
+    onAudioStart?: () => void;
     onEnd?: () => void;
     onError?: (message: string) => void;
   }): RecognitionHandle | null {
@@ -498,6 +521,8 @@ export class SpeechService {
 
     let rec: SpeechRecognitionLike | null = null;
     let heardSomething = false;
+    /** One retry spent on a recogniser that was still busy. */
+    let retriedStart = false;
     // Set when the stop came from us, so the abort it causes stays quiet.
     let weStopped = false;
     let abandoned = false;
@@ -506,14 +531,9 @@ export class SpeechService {
 
     const begin = (): void => {
       if (abandoned || !mine()) return;
-      // One recogniser on her phone, a fresh one everywhere else: the desktop
-      // has never had this fault and keeps the behaviour it has always had.
-      if (this.onApplePhone()) {
-        this.recShared = this.recShared ?? new Ctor();
-        rec = this.recShared;
-      } else {
-        rec = new Ctor();
-      }
+      // One recogniser for the whole visit — see `recShared` for why.
+      this.recShared = this.recShared ?? new Ctor();
+      rec = this.recShared;
       this.recSessions += 1;
       rec.lang = "en-GB";
     rec.interimResults = true;
@@ -529,6 +549,7 @@ export class SpeechService {
     rec.onaudiostart = () => {
       if (!mine()) return;
       this.recAudio += 1;
+      handlers.onAudioStart?.();
     };
     rec.onresult = (e) => {
       let transcript = "";
@@ -564,8 +585,10 @@ export class SpeechService {
     rec.onend = () => {
       if (!heardSomething) this.recEmpty += 1;
       // Whatever is waiting for the microphone may have it now, and only now:
-      // this is the engine itself saying it has let go.
-      this.releaseRecognition();
+      // this is the engine itself saying it has let go. Only the session that
+      // actually holds it may hand it on — a goodbye arriving late from an
+      // older one must not sign away a microphone that is open and working.
+      if (this.recOpen?.session === mySession) this.releaseRecognition();
       if (!mine()) return;
       handlers.onSettled?.(settled);
       handlers.onEnd?.();
@@ -574,12 +597,30 @@ export class SpeechService {
       try {
         rec.start();
         this.recOpen = {
+          session: mySession,
           stop: () => {
             weStopped = true;
-            rec?.stop();
+            try {
+              rec?.stop();
+            } catch {
+              /* already on its way out */
+            }
           },
         };
       } catch {
+        // The one recogniser is still running from a turn that never reported
+        // closing. That is not a broken microphone and must not be shown as
+        // one: force it shut and come back once, which is all it needs.
+        if (!retriedStart && !abandoned && mine()) {
+          retriedStart = true;
+          try {
+            rec.abort();
+          } catch {
+            /* nothing to abort */
+          }
+          window.setTimeout(begin, RESTART_AFTER_BUSY_MS);
+          return;
+        }
         if (mine()) handlers.onError?.("start-failed");
       }
     };
@@ -609,18 +650,20 @@ export class SpeechService {
    * is what failed every line after the first.
    */
   private startWhenFree(go: () => void): void {
-    if (!this.recOpen) {
+    const closing = this.recOpen;
+    if (!closing) {
       go();
       return;
     }
-    const closing = this.recOpen;
-    this.recOpen = null;
+    // The slot stays filled until the engine's own goodbye empties it: that is
+    // what tells a late report which microphone it is talking about.
     this.recWaiting = go;
     closing.stop();
     window.setTimeout(() => {
       // An engine that never reports closing must not strand her either.
       if (this.recWaiting === go) {
         this.recWaiting = null;
+        this.recOpen = null;
         go();
       }
     }, RECOGNITION_RELEASE_MS);
